@@ -3,6 +3,7 @@ package kr.paranos.stolenlife.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -54,6 +55,7 @@ import kr.paranos.stolenlife.R
 import kr.paranos.stolenlife.data.AppId
 import kr.paranos.stolenlife.data.Chip
 import kr.paranos.stolenlife.data.ChipFilter
+import kr.paranos.stolenlife.ui.theme.AlertTone
 import kr.paranos.stolenlife.ui.theme.Gold
 import kr.paranos.stolenlife.ui.theme.Ink
 import kr.paranos.stolenlife.ui.theme.LineInk
@@ -82,6 +84,7 @@ fun EvidenceDrawer(
     fresh: Set<Chip>,
     onClose: () -> Unit,
     onFilter: (ChipFilter) -> Unit,
+    onTarget: (AppId) -> Unit,
     onChip: (Chip) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -137,13 +140,14 @@ fun EvidenceDrawer(
                         style = type.keypad.copy(fontSize = ems(.82f), letterSpacing = 0.06.em, color = Paper),
                     )
                 }
-                DrawerSubline(drawer.target)
-                // 분류 탭 [ALL] [PER] [LOC] [NUM] [ORG] [ACC]
+                val target = drawer.target
+                if (drawer.choosing || target == null) TargetPicker(target, drawer.nudge, onTarget) else DrawerSubline(target)
+                // 분류 탭: 전체 · 인물 · 장소 · 숫자 · 기관 · 계정
                 Row(Modifier.padding(start = emDp(1f), end = emDp(1f), top = emDp(.6f))) {
                     ChipFilter.entries.forEach { filter ->
                         val on = drawer.filter == filter
                         BasicText(
-                            text = stringResource(R.string.chip_type_tag, filter.name),
+                            text = filter.label,
                             style = type.ui.copy(fontSize = ems(.62f), letterSpacing = 0.1.em, color = if (on) Ink else Mute),
                             modifier = Modifier
                                 .border(1.dp, if (on) Paper2 else ShellTone.DrawerTab)
@@ -177,18 +181,14 @@ fun EvidenceDrawer(
 }
 
 @Composable
-private fun DrawerSubline(target: AppId?) {
+private fun DrawerSubline(target: AppId) {
     val type = StolenTheme.type
-    val text = if (target == null) {
-        buildAnnotatedString { append(stringResource(R.string.drawer_sub_idle)) }
-    } else {
-        val prefix = stringResource(R.string.drawer_sub_target_prefix)
-        val suffix = stringResource(R.string.drawer_sub_target_suffix)
-        buildAnnotatedString {
-            append(prefix)
-            withStyle(SpanStyle(color = Paper, fontWeight = FontWeight.Medium)) { append(target.title) }
-            append(suffix)
-        }
+    val prefix = stringResource(R.string.drawer_sub_target_prefix)
+    val suffix = stringResource(R.string.drawer_sub_target_suffix)
+    val text = buildAnnotatedString {
+        append(prefix)
+        withStyle(SpanStyle(color = Paper, fontWeight = FontWeight.Medium)) { append(target.title) }
+        append(suffix)
     }
     BasicText(
         text = text,
@@ -199,6 +199,58 @@ private fun DrawerSubline(target: AppId?) {
             .padding(horizontal = emDp(1f), vertical = emDp(.5f)),
     )
 }
+
+/**
+ * 검색 앱 밖에서 단서함을 열었을 때: "어디서 검색할까 [검색] [InstaPixel] [FaceBook95]".
+ * 하나를 고르면 그다음 누르는 칩이 그 앱에서 바로 검색된다.
+ */
+@Composable
+private fun TargetPicker(selected: AppId?, nudge: Int, onPick: (AppId) -> Unit) {
+    val type = StolenTheme.type
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(nudge) {
+        if (nudge == 0) return@LaunchedEffect
+        shake.animateTo(0f, keyframes { durationMillis = 350; -5f at 87; 5f at 262; 0f at 350 })
+    }
+    val warn = nudge > 0 && selected == null
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .dashedBorder(ShellTone.DrawerRule, top = false, start = false, end = false)
+            .padding(horizontal = emDp(1f), vertical = emDp(.5f)),
+    ) {
+        BasicText(
+            text = stringResource(if (selected == null) R.string.drawer_pick_prompt else R.string.drawer_pick_ready),
+            style = type.ui.copy(
+                fontSize = ems(.68f),
+                lineHeight = ems(1.05f),
+                color = when {
+                    warn -> AlertTone.Text
+                    selected == null -> Gold
+                    else -> Mute
+                },
+            ),
+            modifier = Modifier
+                .padding(bottom = emDp(.4f))
+                .offset { IntOffset(shake.value.dp.roundToPx(), 0) },
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(emDp(.4f))) {
+            SearchApps.forEach { app ->
+                val on = app == selected
+                BasicText(
+                    text = app.homeLabel,
+                    style = type.ui.copy(fontSize = ems(.72f), color = if (on) Ink else Paper),
+                    modifier = Modifier
+                        .border(1.dp, if (on) Paper2 else ShellTone.DrawerTab)
+                        .pressSurface(if (on) Paper2 else Color.Transparent, if (on) Paper2 else ShellTone.NavPressed) { onPick(app) }
+                        .padding(horizontal = emDp(.7f), vertical = emDp(.35f)),
+                )
+            }
+        }
+    }
+}
+
+private val SearchApps = AppId.entries.filter { it.searchable }
 
 /**
  * 단서 칩 = 타자기로 찍은 종이 라벨. Paper2 바탕 · 1px 잉크 테두리 · 2dp 검은 그림자.

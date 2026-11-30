@@ -7,6 +7,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kr.paranos.stolenlife.R
@@ -18,7 +21,7 @@ import kr.paranos.stolenlife.R
  *  역할        | 웹 프로토타입                     | 앱
  *  ------------+-----------------------------------+--------------------------------------
  *  문서 명조   | Nanum Myeongjo                    | res/font/nanum_myeongjo_*.otf (동봉)
- *  UI 모노     | IBM Plex Mono + Nanum Gothic Coding| assets/fonts/NanumGothicCoding-*.ttf
+ *  UI 본문     | IBM Plex Mono + Nanum Gothic Coding| assets/fonts/Galmuri11*.ttf
  *  픽셀 포인트 | DungGeunMo                        | assets/fonts/DungGeunMo.ttf
  *
  *  1) 나눔명조(Regular · ExtraBold)는 프로젝트에 이미 들어 있다. 공문서 · 기사 · 일기 · 챕터 제목.
@@ -28,12 +31,10 @@ import kr.paranos.stolenlife.R
  *     시계 · 키패드 · 1998 터미널 · FIN · 내비게이션 글리프가 이 서체를 쓴다.
  *     배포 전에 라이선스 문서(OFL)를 함께 넣을 것.
  *
- *  3) 나눔고딕코딩은 Google Fonts 에서 받아 아래 두 파일로 넣는다.
- *        app/src/main/assets/fonts/NanumGothicCoding-Regular.ttf
- *        app/src/main/assets/fonts/NanumGothicCoding-Bold.ttf
- *
- *  웹처럼 Plex Mono(라틴) + 나눔고딕코딩(한글)을 섞지 않는다. Compose FontFamily 는 글자 단위로
- *  다른 커스텀 패밀리에 폴백하지 않으므로, 한글과 라틴을 모두 가진 나눔고딕코딩 하나로 통일한다.
+ *  3) UI 본문은 갈무리11(픽셀). 1998 폰 화면 느낌을 살리면서도 둥근모꼴보다 획이 얇아
+ *     긴 메신저 · 독백도 읽기 편하다. 굵은체가 따로 있어 제목 · 이름표에 쓴다.
+ *        app/src/main/assets/fonts/Galmuri11.ttf
+ *        app/src/main/assets/fonts/Galmuri11-Bold.ttf
  *
  *  2)·3)이 없으면 시스템 고정폭(FontFamily.Monospace)으로 대체되고, 앱은 정상 동작한다.
  *  res/font 대신 assets 를 쓰는 이유가 이것이다. 파일이 없어도 컴파일이 깨지지 않는다.
@@ -49,8 +50,8 @@ val DocSerif = FontFamily(
 /** 선택 서체의 assets 경로. 파일명은 대소문자까지 정확해야 한다. */
 object OptionalFontFiles {
     const val DIRECTORY = "fonts"
-    const val UI_REGULAR = "NanumGothicCoding-Regular.ttf"
-    const val UI_BOLD = "NanumGothicCoding-Bold.ttf"
+    const val UI_REGULAR = "Galmuri11.ttf"
+    const val UI_BOLD = "Galmuri11-Bold.ttf"
     const val PIXEL = "DungGeunMo.ttf"
 }
 
@@ -124,33 +125,39 @@ data class StolenTypography(
     val fin: TextStyle,
 )
 
+/**
+ * 글자 크기 배율. 웹판 수치를 그대로 옮긴 1.0 은 폰에서 너무 작다는 플레이 피드백으로 키웠다.
+ * [kr.paranos.stolenlife.ui.components.ems] 의 기준값도 같은 비율로 맞춰져 있다.
+ */
+const val TYPE_SCALE = 1.2f
+
 fun stolenTypography(fonts: StolenFonts): StolenTypography {
     val pixelTracking = if (fonts.hasPixelFace) 0.04.em else 0.em
     return StolenTypography(
-        ui = TextStyle(fontFamily = fonts.ui, fontSize = 13.sp, lineHeight = 19.5.sp),
-        uiSmall = TextStyle(fontFamily = fonts.ui, fontSize = 10.5.sp, lineHeight = 15.sp),
-        tag = TextStyle(fontFamily = fonts.ui, fontSize = 9.5.sp, lineHeight = 12.sp, letterSpacing = 0.12.em),
-        docBody = TextStyle(fontFamily = fonts.doc, fontSize = 13.sp, lineHeight = 22.sp),
+        ui = TextStyle(fontFamily = fonts.ui, fontSize = (13f * TYPE_SCALE).sp, lineHeight = (19.5f * TYPE_SCALE).sp),
+        uiSmall = TextStyle(fontFamily = fonts.ui, fontSize = (10.5f * TYPE_SCALE).sp, lineHeight = (15f * TYPE_SCALE).sp),
+        tag = TextStyle(fontFamily = fonts.ui, fontSize = (9.5f * TYPE_SCALE).sp, lineHeight = (12f * TYPE_SCALE).sp, letterSpacing = 0.12.em),
+        docBody = TextStyle(fontFamily = fonts.doc, fontSize = (13f * TYPE_SCALE).sp, lineHeight = (22f * TYPE_SCALE).sp),
         docTitle = TextStyle(
             fontFamily = fonts.doc,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            fontSize = (14f * TYPE_SCALE).sp,
+            lineHeight = (20f * TYPE_SCALE).sp,
         ),
-        docMeta = TextStyle(fontFamily = fonts.ui, fontSize = 9.sp, lineHeight = 13.sp, letterSpacing = 0.02.em),
+        docMeta = TextStyle(fontFamily = fonts.ui, fontSize = (9f * TYPE_SCALE).sp, lineHeight = (13f * TYPE_SCALE).sp, letterSpacing = 0.02.em),
         chapterTitle = TextStyle(
             fontFamily = fonts.doc,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 25.sp,
-            lineHeight = 32.sp,
+            fontSize = (25f * TYPE_SCALE).sp,
+            lineHeight = (32f * TYPE_SCALE).sp,
         ),
-        monologue = TextStyle(fontFamily = fonts.ui, fontSize = 11.5.sp, lineHeight = 17.5.sp),
-        clock = TextStyle(fontFamily = fonts.pixel, fontSize = 35.sp, lineHeight = 35.sp, letterSpacing = pixelTracking),
-        keypad = TextStyle(fontFamily = fonts.pixel, fontSize = 15.sp, lineHeight = 18.sp),
-        keypadDisplay = TextStyle(fontFamily = fonts.pixel, fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = 0.24.em),
-        terminal = TextStyle(fontFamily = fonts.pixel, fontSize = 11.sp, lineHeight = 18.sp, letterSpacing = pixelTracking),
-        fin = TextStyle(fontFamily = fonts.pixel, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = 0.5.em),
-    )
+        monologue = TextStyle(fontFamily = fonts.ui, fontSize = (11.5f * TYPE_SCALE).sp, lineHeight = (17.5f * TYPE_SCALE).sp),
+        clock = TextStyle(fontFamily = fonts.pixel, fontSize = (35f * TYPE_SCALE).sp, lineHeight = (35f * TYPE_SCALE).sp, letterSpacing = pixelTracking),
+        keypad = TextStyle(fontFamily = fonts.pixel, fontSize = (15f * TYPE_SCALE).sp, lineHeight = (18f * TYPE_SCALE).sp),
+        keypadDisplay = TextStyle(fontFamily = fonts.pixel, fontSize = (19f * TYPE_SCALE).sp, lineHeight = (24f * TYPE_SCALE).sp, letterSpacing = 0.24.em),
+        terminal = TextStyle(fontFamily = fonts.pixel, fontSize = (11f * TYPE_SCALE).sp, lineHeight = (18f * TYPE_SCALE).sp, letterSpacing = pixelTracking),
+        fin = TextStyle(fontFamily = fonts.pixel, fontSize = (36f * TYPE_SCALE).sp, lineHeight = (40f * TYPE_SCALE).sp, letterSpacing = 0.5.em),
+    ).flowed()
 }
 
 /** ModalBottomSheet 같은 Material 컴포넌트가 기본값으로 집어 가는 슬롯만 최소 매핑. */
@@ -164,4 +171,43 @@ fun StolenTypography.asMaterial(): Typography = Typography(
     titleMedium = docTitle,
     titleLarge = chapterTitle,
     displaySmall = clock,
+)
+
+/**
+ * 한글 줄바꿈 규칙. 기본값은 글자 단위로 끊어서 "불렀\n다." 처럼 한 글자만 다음 줄로 떨어진다.
+ * 어절(띄어쓰기) 단위로 끊고([WordBreak.Phrase], Android 13+), 짧은 글은 줄 길이를 고르게 맞춘다.
+ */
+private val ParagraphFlow = LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
+private val ShortFlow = LineBreak(LineBreak.Strategy.Balanced, LineBreak.Strictness.Strict, LineBreak.WordBreak.Phrase)
+
+/**
+ * 줄 높이 안에서 글자를 가운데 두고 위아래 여백을 자르지 않는다.
+ * Compose 기본값(Trim.Both)은 첫 줄 위 · 끝 줄 아래 여백을 잘라서, 한 줄짜리 글이 연달아 놓이면 서로 붙어 보인다.
+ */
+private val Breathing = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+
+/** 본문 글에 줄바꿈 규칙과 줄 여백을 입힌다. 문서 뷰처럼 TextStyle 을 새로 만드는 곳에서도 쓴다. */
+fun TextStyle.flowing(short: Boolean = false): TextStyle =
+    copy(lineBreak = if (short) ShortFlow else ParagraphFlow, lineHeightStyle = Breathing, localeList = Korean)
+
+/**
+ * 어절 단위 줄바꿈은 글의 언어가 한국어일 때만 켜진다. 폰 언어가 영어여도 같은 줄바꿈이 나오도록 못박는다.
+ */
+private val Korean = LocaleList("ko-KR")
+
+private fun StolenTypography.flowed() = copy(
+    ui = ui.flowing(),
+    uiSmall = uiSmall.flowing(),
+    tag = tag.flowing(short = true),
+    docBody = docBody.flowing(),
+    docTitle = docTitle.flowing(short = true),
+    docMeta = docMeta.flowing(),
+    chapterTitle = chapterTitle.flowing(short = true),
+    // 독백은 두 줄을 넘지 않는 짧은 글이라 줄 길이를 맞춘다.
+    monologue = monologue.flowing(short = true),
+    clock = clock.flowing(short = true),
+    keypad = keypad.flowing(short = true),
+    keypadDisplay = keypadDisplay.flowing(short = true),
+    terminal = terminal.flowing(),
+    fin = fin.flowing(short = true),
 )

@@ -1,5 +1,8 @@
 package kr.paranos.stolenlife.ui.components
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
@@ -21,6 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import kr.paranos.stolenlife.ui.theme.LineGreen
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -63,14 +69,18 @@ import kr.paranos.stolenlife.viewmodel.Overlay
 @Composable
 fun OverlayHost(overlay: Overlay, intents: GameIntents, modifier: Modifier = Modifier) {
     val scrim = if (overlay is Overlay.Chapter) ShellTone.CardScrim else ShellTone.OverlayScrim
+    val press = LocalPressSound.current
     Box(
         modifier
             .fillMaxSize()
             .background(scrim)
             .clickable(remember { MutableInteractionSource() }, indication = null) {
                 when (overlay) {
-                    is Overlay.Chapter -> intents.continueChapter()
-                    is Overlay.Keypad, Overlay.ResetConfirm -> intents.closeOverlay()
+                    is Overlay.Chapter -> {
+                        press()
+                        intents.continueChapter()
+                    }
+                    is Overlay.Keypad, Overlay.ResetConfirm, is Overlay.MonologueLog -> intents.closeOverlay()
                     else -> Unit
                 }
             }
@@ -84,6 +94,7 @@ fun OverlayHost(overlay: Overlay, intents: GameIntents, modifier: Modifier = Mod
             Overlay.Otp -> OtpWindow(intents)
             Overlay.ResetConfirm -> ResetWindow(intents)
             is Overlay.Fin -> FinWindow(overlay, intents)
+            is Overlay.MonologueLog -> MonologueLogWindow(overlay, intents)
         }
     }
 }
@@ -180,19 +191,22 @@ private fun KeypadWindow(pad: Overlay.Keypad, intents: GameIntents) {
                     .padding(emDp(.4f)),
                 contentAlignment = Alignment.Center,
             ) {
+                // 비밀번호 길이만큼 빈칸을 보여 주고, 누른 숫자는 앞에서부터 채운다: 1998____
+                val slots = buildAnnotatedString {
+                    withStyle(SpanStyle(color = Phosphor)) { append(pad.entry) }
+                    withStyle(SpanStyle(color = if (bad) AlertTone.Text else WindowTone.DisplayPlaceholder)) {
+                        append("_".repeat((spec.code.length - pad.entry.length).coerceAtLeast(0)))
+                    }
+                }
                 BasicText(
-                    text = pad.entry.ifEmpty { stringResource(R.string.keypad_placeholder) },
+                    text = slots,
                     style = type.keypadDisplay.copy(
-                        fontSize = ems(1.5f),
+                        fontSize = ems(if (spec.code.length > 8) 1.3f else 1.5f),
                         lineHeight = ems(1.9f),
                         letterSpacing = 0.24.em,
                         textAlign = TextAlign.Center,
-                        color = when {
-                            pad.entry.isEmpty() && !bad -> WindowTone.DisplayPlaceholder
-                            bad -> AlertTone.Text
-                            else -> Phosphor
-                        },
                     ),
+                    maxLines = 1,
                 )
             }
             // 1px 검은 간격 3×4 격자
@@ -237,7 +251,7 @@ private fun KeypadButton(key: KeypadKey, style: TextStyle, modifier: Modifier, o
         text = label,
         style = style.copy(fontSize = ems(1.15f), lineHeight = ems(1.4f), textAlign = TextAlign.Center, color = if (enter) Gold else Paper),
         modifier = modifier
-            .pressSurface(if (enter) TitleGreen else WindowTone.Key, WindowTone.KeyPressed, onClick = onClick)
+            .pressSurface(if (enter) TitleGreen else WindowTone.Key, WindowTone.KeyPressed, sound = key == KeypadKey.Enter, onClick = onClick)
             .semantics { contentDescription = cd }
             .padding(vertical = emDp(.72f)),
     )
@@ -328,8 +342,10 @@ private fun ChapterCardView(chapter: Overlay.Chapter) {
         Spacer(Modifier.height(emDp(3f)))
         BlinkText(
             text = stringResource(R.string.chapter_tap),
-            style = type.ui.copy(fontSize = ems(.64f), letterSpacing = 0.32.em, color = WindowTone.ChapterHint),
+            style = type.ui.copy(fontSize = ems(.76f), letterSpacing = 0.2.em, color = WindowTone.ChapterHint),
             periodMs = 1600,
+            // 깜빡여도 사라지지 않게: 가장 흐릴 때도 70%
+            low = 0.7f,
         )
     }
 }
@@ -366,6 +382,47 @@ private fun OtpWindow(intents: GameIntents) {
                 modifier = Modifier.padding(vertical = emDp(.8f)),
             )
             RetroButton(stringResource(R.string.ok), intents::confirmOtp)
+        }
+    }
+}
+
+/**
+ * '0419 // 내면 기록': 지나간 독백을 위에서부터 차례로. 맨 아래(가장 최근)에서 시작한다.
+ * 놓친 혼잣말을 다시 읽는 곳이라 독백 바와 같은 글꼴 · 색을 쓴다.
+ */
+@Composable
+private fun MonologueLogWindow(log: Overlay.MonologueLog, intents: GameIntents) {
+    val type = StolenTheme.type
+    val scroll = rememberScrollState()
+    LaunchedEffect(log.lines.size) { scroll.scrollTo(scroll.maxValue) }
+    RetroWindow(
+        title = stringResource(R.string.mono_log_title),
+        trailing = { CloseGlyph(intents::closeOverlay) },
+    ) {
+        if (log.lines.isEmpty()) {
+            BasicText(stringResource(R.string.mono_log_empty), style = type.ui.copy(fontSize = ems(.82f), color = Mute))
+            return@RetroWindow
+        }
+        Column(
+            Modifier
+                .heightIn(max = emDp(24f))
+                .verticalScroll(scroll),
+        ) {
+            log.lines.forEachIndexed { index, line ->
+                val latest = index == log.lines.lastIndex
+                BasicText(
+                    text = line,
+                    style = type.monologue.copy(
+                        fontSize = ems(.84f),
+                        lineHeight = ems(.84f * 1.55f),
+                        color = if (latest) ShellTone.MonoText else ShellTone.MonoText.copy(alpha = 0.72f),
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(if (index < log.lines.lastIndex) Modifier.edge(LineGreen.copy(alpha = 0.5f), 1.dp, Side.BOTTOM) else Modifier)
+                        .padding(vertical = emDp(.45f)),
+                )
+            }
         }
     }
 }
@@ -412,6 +469,10 @@ private fun FinWindow(fin: Overlay.Fin, intents: GameIntents) {
             style = type.ui.copy(fontSize = ems(.72f), lineHeight = ems(1.44f), color = Mute, textAlign = TextAlign.Center),
             modifier = Modifier.padding(vertical = emDp(1.5f)),
         )
-        RetroButton(stringResource(R.string.fin_restart), intents::restartFromFin)
+        Row {
+            RetroButton(stringResource(R.string.fin_review), intents::reviewEnding)
+            Spacer(Modifier.width(emDp(.6f)))
+            RetroButton(stringResource(R.string.fin_restart), intents::restartFromFin)
+        }
     }
 }

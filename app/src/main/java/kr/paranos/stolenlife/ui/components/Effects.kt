@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -94,10 +95,11 @@ private fun chroma(shift: Float, strength: Float): RenderEffect {
  * [seq] 가 바뀔 때마다 한 번 재생한다.
  */
 @Composable
-fun Modifier.screenBurst(seq: Int): Modifier {
+fun Modifier.screenBurst(seq: Int, enabled: Boolean = true): Modifier {
+    val on by rememberUpdatedState(enabled)
     var step by remember { mutableIntStateOf(0) }
     LaunchedEffect(seq) {
-        if (seq == 0) return@LaunchedEffect
+        if (seq == 0 || !on) return@LaunchedEffect
         step = 1
         delay(100)
         step = 2
@@ -123,27 +125,29 @@ fun Modifier.screenBurst(seq: Int): Modifier {
 
 /** 교차검증 성립 순간의 번쩍임 (0.45초, 두 단계 중 뒤쪽 절반만 밝다) */
 @Composable
-fun Modifier.screenFlash(seq: Int): Modifier {
-    var on by remember { mutableStateOf(false) }
+fun Modifier.screenFlash(seq: Int, enabled: Boolean = true): Modifier {
+    val allowed by rememberUpdatedState(enabled)
+    var lit by remember { mutableStateOf(false) }
     LaunchedEffect(seq) {
-        if (seq == 0) return@LaunchedEffect
+        if (seq == 0 || !allowed) return@LaunchedEffect
         delay(225)
-        on = true
+        lit = true
         delay(225)
-        on = false
+        lit = false
     }
     return this.drawWithContent {
         drawContent()
-        if (on) drawRect(Color.White.copy(alpha = 0.22f))
+        if (lit) drawRect(Color.White.copy(alpha = 0.22f))
     }
 }
 
 /** 경찰 진입: 폰 전체가 좌우 5dp 로 12번 흔들린다(0.12초 주기). */
 @Composable
-fun Modifier.screenShake(seq: Int): Modifier {
+fun Modifier.screenShake(seq: Int, enabled: Boolean = true): Modifier {
+    val on by rememberUpdatedState(enabled)
     var dx by remember { mutableStateOf(0f) }
     LaunchedEffect(seq) {
-        if (seq == 0) return@LaunchedEffect
+        if (seq == 0 || !on) return@LaunchedEffect
         repeat(12) {
             dx = -5f
             delay(30)

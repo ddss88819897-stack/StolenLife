@@ -30,6 +30,7 @@ import kr.paranos.stolenlife.ui.theme.Paper
 import kr.paranos.stolenlife.ui.theme.StolenTheme
 import kr.paranos.stolenlife.ui.theme.ToastTone
 import kr.paranos.stolenlife.viewmodel.Toast
+import kr.paranos.stolenlife.viewmodel.ToastAction
 import kr.paranos.stolenlife.viewmodel.ToastContent
 
 /**
@@ -75,6 +76,9 @@ private fun ToastCard(toast: Toast, onTap: () -> Unit) {
         when (val content = toast.content) {
             is ToastContent.Message -> {
                 withStyle(SpanStyle(color = Gold, fontWeight = FontWeight.Medium)) { append(content.contact) }
+                if (content.count > 1) {
+                    withStyle(SpanStyle(color = Gold)) { append(" +${content.count}") }
+                }
                 append("  ")
                 append(content.text.ifEmpty { newMessage })
             }
@@ -102,7 +106,7 @@ private fun ToastCard(toast: Toast, onTap: () -> Unit) {
             .background(if (spam) ToastTone.SpamSurface else ToastTone.Surface)
             .border(1.dp, ToastTone.Border)
             .edge(accent, 3.dp, Side.START)
-            .then(if (toast.action != null) Modifier.tap(onClick = onTap) else Modifier)
+            .then(if (toast.action != null) Modifier.tap(sound = toast.action is ToastAction.Say, onClick = onTap) else Modifier)
             .padding(start = emDp(.65f) + 3.dp, end = emDp(.65f), top = emDp(.42f), bottom = emDp(.42f)),
     )
 }

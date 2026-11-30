@@ -25,6 +25,7 @@ import kotlin.random.Random
 
 /*
  * 1-bit 디더링 그림 공장. 웹판 PAINT · IPAINT · roomURL() · dither() 를 그대로 옮겼다.
+ * (단, 게시물 사진은 디더링 대신 노이즈 낀 실사 느낌으로 마감한다 — [PixelArt.picture] 참고.)
  *
  * 밑그림은 흑백 계조(그라데이션 포함)로 그리지만, 화면에 나가는 것은 Bayer 4×4 로 두 색만 남긴
  * 결과물이다. 그래서 화면에는 그라데이션이 한 픽셀도 나가지 않는다. 표시할 때는
@@ -36,9 +37,16 @@ object PixelArt {
 
     private val cache = HashMap<String, ImageBitmap>()
 
+    /**
+     * 게시물 · 문서 · 검색 결과 속 사진. 이야기 안에서는 누군가 찍은 실사라서, 그림처럼 보이는 격자 디더링 대신
+     * 노이즈가 잔뜩 낀 저화질 사진으로 만든다([grainy]). 홈 배경화면만 폰 테마라서 예전 디더링을 쓴다.
+     */
     fun picture(picture: Picture): ImageBitmap = cache.getOrPut("pic:${picture.name}") {
-        dither(picture.width, picture.height, picture.ink.toInt(), picture.ground.toInt()) { sketch ->
-            photoPainter(picture)(sketch)
+        val painter = photoPainter(picture)
+        if (picture == Picture.WALL) {
+            dither(picture.width, picture.height, picture.ink.toInt(), picture.ground.toInt(), painter)
+        } else {
+            grainy(picture, painter)
         }
     }
 
@@ -73,12 +81,161 @@ object PixelArt {
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         for (y in 0 until height) for (x in 0 until width) {
-            val c = pixels[y * width + x]
-            val luminance = (((c shr 16) and 0xFF) * 0.3f + ((c shr 8) and 0xFF) * 0.59f + (c and 0xFF) * 0.11f) / 255f
-            pixels[y * width + x] = if (luminance > (BAYER[(y % 4) * 4 + x % 4] + 0.5f) / 16f) ink else ground
+            val lit = luminance(pixels[y * width + x])
+            pixels[y * width + x] = if (lit > (BAYER[(y % 4) * 4 + x % 4] + 0.5f) / 16f) ink else ground
         }
         bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
         return bitmap.asImageBitmap()
+    }
+
+    // ── 노이즈 낀 실사 ───────────────────────────────────────────────────────
+    //
+    // 같은 밑그림을 2배 해상도로 그린 뒤, 오래된 폰카 · 스캔본처럼 망가뜨린다.
+    //   흐림(초점이 살짝 나감) → 밀린 가로 띠(전송 오류) → 대비 곡선 → 비네팅(모서리가 어두움)
+    //   → 얼룩 → 휘도 입자(고운 것 + 굵은 것) → 가로줄 얼룩(센서 줄무늬) → 먼지 · 긁힘
+    //   → 사진 고유의 두 색 사이로 색 입히기 → 색 입자(R·B 가 따로 튐)
+    // 시드는 사진마다 고정이라 볼 때마다 같은 노이즈가 나온다.
+
+    private const val PHOTO_SCALE = 2
+    private const val GRAIN = 0.24f       // 휘도 입자 세기(중간 톤 기준, 0~1)
+    private const val GRAIN_COARSE = 0.6f // 굵은 입자(원본 도트 크기) 비율
+    private const val CHROMA = 0.16f      // 색 입자 세기
+    private const val BANDING = 0.04f     // 가로줄 얼룩 세기
+    private const val VIGNETTE = 0.55f
+    private const val CONTRAST = 0.6f     // S 곡선을 얼마나 섞을지
+    private const val MOTTLE = 0.11f      // 넓은 얼룩(고르지 않은 빛 · 인화 얼룩) 세기
+    private const val DUST_PER_PX = 1f / 1800 // 먼지 · 반점 밀도
+    private const val TEARS = 3           // 옆으로 밀린 가로 띠(전송 오류) 개수
+    private const val MOTTLE_CELL = 22    // 얼룩 한 칸 크기(px, 2배 해상도 기준)
+
+    private fun grainy(picture: Picture, paint: (Sketch) -> Unit): ImageBitmap {
+        val baseW = picture.width
+        val baseH = picture.height
+        val width = baseW * PHOTO_SCALE
+        val height = baseH * PHOTO_SCALE
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(android.graphics.Color.BLACK)
+        canvas.scale(PHOTO_SCALE.toFloat(), PHOTO_SCALE.toFloat())
+        paint(Sketch(canvas, baseW.toFloat(), baseH.toFloat()))
+
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        val light = soften(soften(FloatArray(pixels.size) { luminance(pixels[it]) }, width, height), width, height)
+
+        val rnd = Random(0x0419 + picture.ordinal * 7919)
+        val coarse = FloatArray(baseW * baseH) { gauss(rnd) }
+        val bands = FloatArray(height) { gauss(rnd) * BANDING }
+        val mottle = mottle(width, height, rnd)
+        val scuffs = scuffs(width, height, rnd)
+        val tears = tears(height, rnd)
+        val ink = picture.ink.toInt()
+        val ground = picture.ground.toInt()
+        val (ir, ig, ib) = Triple((ink shr 16) and 0xFF, (ink shr 8) and 0xFF, ink and 0xFF)
+        val (gr, gg, gb) = Triple((ground shr 16) and 0xFF, (ground shr 8) and 0xFF, ground and 0xFF)
+
+        for (y in 0 until height) {
+            val dy = (y + .5f) / height - .5f
+            for (x in 0 until width) {
+                val i = y * width + x
+                var l = light[y * width + (x + tears[y]).coerceIn(0, width - 1)]
+                l += (l * l * (3 - 2 * l) - l) * CONTRAST
+                val dx = (x + .5f) / width - .5f
+                l *= 1f - VIGNETTE * (dx * dx + dy * dy) * 2f
+                l += mottle[i] * MOTTLE
+                // 필름 입자는 중간 톤에서 가장 거칠고 아주 밝거나 어두운 곳에서는 잦아든다.
+                val grain = (1 - GRAIN_COARSE) * gauss(rnd) + GRAIN_COARSE * coarse[(y / PHOTO_SCALE) * baseW + x / PHOTO_SCALE]
+                l += grain * GRAIN * (.6f + 1.6f * l * (1 - l)) + bands[y] + scuffs[i]
+                l = l.coerceIn(0f, 1f)
+                val r = gr + (ir - gr) * l + (rnd.nextFloat() - .5f) * CHROMA * 255
+                val g = gg + (ig - gg) * l
+                val b = gb + (ib - gb) * l + (rnd.nextFloat() - .5f) * CHROMA * 255
+                pixels[i] = android.graphics.Color.rgb(
+                    r.roundToInt().coerceIn(0, 255),
+                    g.roundToInt().coerceIn(0, 255),
+                    b.roundToInt().coerceIn(0, 255),
+                )
+            }
+        }
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        return bitmap.asImageBitmap()
+    }
+
+    private fun luminance(c: Int): Float =
+        (((c shr 16) and 0xFF) * 0.3f + ((c shr 8) and 0xFF) * 0.59f + (c and 0xFF) * 0.11f) / 255f
+
+    /** 표준 정규분포 근사(균등분포 세 개의 합). 평균 0, 표준편차 1. */
+    private fun gauss(rnd: Random): Float = (rnd.nextFloat() + rnd.nextFloat() + rnd.nextFloat() - 1.5f) * 2f
+
+    /**
+     * 넓고 부드러운 얼룩(-1~1). 성긴 격자에 난수를 놓고 부드럽게 이어서, 단색 면이 '칠한 것'이 아니라
+     * 빛을 받은 실제 표면처럼 보이게 한다.
+     */
+    private fun mottle(width: Int, height: Int, rnd: Random): FloatArray {
+        val cols = width / MOTTLE_CELL + 2
+        val rows = height / MOTTLE_CELL + 2
+        val grid = FloatArray(cols * rows) { rnd.nextFloat() * 2 - 1 }
+        fun ease(t: Float) = t * t * (3 - 2 * t)
+        return FloatArray(width * height) { i ->
+            val fx = (i % width).toFloat() / MOTTLE_CELL
+            val fy = (i / width).toFloat() / MOTTLE_CELL
+            val cx = fx.toInt()
+            val cy = fy.toInt()
+            val tx = ease(fx - cx)
+            val ty = ease(fy - cy)
+            val top = grid[cy * cols + cx] * (1 - tx) + grid[cy * cols + cx + 1] * tx
+            val bottom = grid[(cy + 1) * cols + cx] * (1 - tx) + grid[(cy + 1) * cols + cx + 1] * tx
+            top * (1 - ty) + bottom * ty
+        }
+    }
+
+    /** 먼지 · 반점 · 세로 긁힘을 밝기 차이로 미리 찍어 둔다(대부분 밝은 티, 가끔 검은 점). */
+    private fun scuffs(width: Int, height: Int, rnd: Random): FloatArray {
+        val out = FloatArray(width * height)
+        repeat((width * height * DUST_PER_PX).toInt()) {
+            val size = 1 + rnd.nextInt(3)
+            val cx = rnd.nextInt(width - size)
+            val cy = rnd.nextInt(height - size)
+            val tone = if (rnd.nextFloat() < .7f) .35f + rnd.nextFloat() * .4f else -(.3f + rnd.nextFloat() * .3f)
+            for (y in cy until cy + size) for (x in cx until cx + size) out[y * width + x] += tone
+        }
+        repeat(1 + rnd.nextInt(2)) {
+            var x = rnd.nextFloat() * width
+            val top = rnd.nextInt(height / 2)
+            val bottom = top + height / 3 + rnd.nextInt(height / 2)
+            for (y in top until minOf(bottom, height)) {
+                x += (rnd.nextFloat() - .5f) * .6f
+                val col = x.toInt().coerceIn(0, width - 1)
+                out[y * width + col] += .18f + rnd.nextFloat() * .1f
+            }
+        }
+        return out
+    }
+
+    /** 몇몇 가로 띠를 옆으로 민다(px). 신호가 끊겼다 이어진 저화질 영상 한 장면처럼. */
+    private fun tears(height: Int, rnd: Random): IntArray {
+        val out = IntArray(height)
+        repeat(TEARS) {
+            val top = rnd.nextInt(height)
+            val rows = 2 + rnd.nextInt(7)
+            val shift = (3 + rnd.nextInt(6)) * (if (rnd.nextBoolean()) 1 else -1)
+            for (y in top until minOf(top + rows, height)) out[y] = shift
+        }
+        return out
+    }
+
+    /** [1 2 1] 가로 · 세로 흐림 한 번. 칼같은 도형 경계를 렌즈로 찍은 것처럼 무르게 만든다. */
+    private fun soften(src: FloatArray, width: Int, height: Int): FloatArray {
+        val tmp = FloatArray(src.size)
+        for (y in 0 until height) for (x in 0 until width) {
+            val row = y * width
+            tmp[row + x] = (src[row + maxOf(x - 1, 0)] + 2 * src[row + x] + src[row + minOf(x + 1, width - 1)]) / 4
+        }
+        val out = FloatArray(src.size)
+        for (y in 0 until height) for (x in 0 until width) {
+            out[y * width + x] = (tmp[maxOf(y - 1, 0) * width + x] + 2 * tmp[y * width + x] + tmp[minOf(y + 1, height - 1) * width + x]) / 4
+        }
+        return out
     }
 
     private fun sprite(rows: List<String>, palette: Map<Char, Int>): Bitmap {

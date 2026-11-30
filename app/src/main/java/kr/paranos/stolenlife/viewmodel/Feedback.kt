@@ -2,24 +2,19 @@ package kr.paranos.stolenlife.viewmodel
 
 /**
  * ViewModel 이 화면 밖(스피커 · 진동 모터)으로 내보내는 신호.
- * 소리는 웹판 snd(주파수, 길이, 파형, 음량)를 그대로 옮긴 값이다.
+ * 소리는 이름만 보내고, 실제 소리 모양은 SoundBank 가 정한다.
  */
 sealed interface Feedback {
-    data class Tone(
-        val frequency: Float,
-        val seconds: Float = 0.05f,
-        val wave: Wave = Wave.SQUARE,
-        val volume: Float = 0.035f,
-        val delayMs: Long = 0,
-    ) : Feedback
-
-    /** 28.8k 모뎀 다이얼 (톱니파 16번) */
-    data object Modem : Feedback
+    /**
+     * 이름 있는 효과음. 소리의 실제 모양은 [kr.paranos.stolenlife.feedback.SoundBank] 가 정한다.
+     * [variant] 는 키패드 숫자 · 앱 종류 · 붕괴 단계처럼 같은 소리의 변형 번호.
+     */
+    data class Sound(val sfx: Sfx, val gain: Float = 1f, val variant: Int = 0) : Feedback
 
     data class Haptic(val kind: HapticKind) : Feedback
 }
 
-enum class Wave { SQUARE, TRIANGLE, SAWTOOTH }
+enum class Wave { SQUARE, TRIANGLE, SAWTOOTH, SINE, NOISE }
 
 enum class HapticKind {
     /** 칩 획득: 짧은 틱 */
@@ -50,4 +45,70 @@ enum class Bgm {
 
     /** 3장 포위망: 심장 박동 + 먼 사이렌 */
     SIEGE,
+}
+
+/**
+ * 게임에서 나는 효과음 목록.
+ * 버튼 반응음은 [UI_CLICK] 하나로 통일하고, 단서 획득([CHIP_GET])과 앱 입장([APP_OPEN])만 따로 만든다.
+ */
+enum class Sfx {
+    /** 모든 버튼 공통: 짧은 딸깍 */
+    UI_CLICK,
+
+    /** 독백 타자음 */
+    TYPE_TICK,
+
+    /** 단서(키워드) 획득: 종이 스치는 소리 + 위로 올라가는 세 음 */
+    CHIP_GET,
+
+    /** 앱 입장. variant = AppId.ordinal, 앱마다 다른 소리 */
+    APP_OPEN,
+
+    /** 단서함 열기 */
+    DRAWER,
+
+    MSG_WATSON,
+    MSG_OTHER,
+
+    /** 경찰 경보 메시지 */
+    MSG_ALERT,
+
+    /** [PIN] 고정 */
+    PIN_SET,
+
+    /** 대조 실패 */
+    PIN_FAIL,
+
+    /** 교차검증 성공 */
+    MATCH,
+
+    /** 키패드 숫자. variant = 숫자 */
+    KEY_DIGIT,
+    KEY_DELETE,
+    UNLOCK,
+    WRONG_CODE,
+
+    BEACON,
+    BEACON_RED,
+
+    /** 파란누리 접속 완료 */
+    PARAN_ENTER,
+
+    /** 챕터 카드 */
+    CHAPTER,
+
+    /** 속보 도착 */
+    NEWS,
+
+    /** 필터 강제 종료를 누르고 있는 동안 */
+    PROXY_HOLD,
+
+    /** 필터 붕괴. variant = 단계(0~3) */
+    PROXY_COLLAPSE,
+
+    /** 경찰 진입 */
+    RAID,
+
+    /** 모뎀 다이얼 */
+    MODEM,
 }

@@ -13,6 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.text.font.FontWeight
+import kr.paranos.stolenlife.ui.components.PixelArt
+import kr.paranos.stolenlife.ui.components.PixelImage
+import kr.paranos.stolenlife.ui.theme.AppSkin
+import kr.paranos.stolenlife.ui.theme.AppSkins
+import kr.paranos.stolenlife.ui.theme.SkinPattern
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -60,7 +67,7 @@ import kr.paranos.stolenlife.viewmodel.GameIntents
 import kr.paranos.stolenlife.viewmodel.PhoneNav
 
 /** 앱 타이틀바 높이. [PIN] 버퍼가 이 아래에 뜬다. */
-val AppBarHeight: Dp = 30.dp
+val AppBarHeight: Dp = 36.dp
 
 /**
  * 폰 화면 한가운데. 홈이면 런처, 아니면 앱 창(타이틀바 + 본문).
@@ -87,18 +94,8 @@ fun AppHost(nav: PhoneNav, state: GameState, typing: Boolean, intents: GameInten
     val ink = remember(state) { InkState.of(state) }
     // 같은 화면에 머무는 동안은 스크롤 위치를 지킨다. 다른 화면으로 가면 맨 위에서 시작.
     val scroll = remember(app, top) { ScrollState(0) }
-    val bodyColor = when {
-        top is AppView.LighthouseOpen -> AlertTone.LighthouseWrap
-        else -> when (app) {
-            AppId.MESSENGER -> ChatTone.Body
-            AppId.INSTA -> AppTone.InstaBody
-            AppId.FACEBOOK -> AppTone.FacebookBody
-            AppId.PARAN -> Paran98
-            AppId.VAULT -> VaultTone.Body
-            AppId.ROOM -> RoomTone.Body
-            AppId.WEB, AppId.SETTINGS -> Slate
-        }
-    }
+    val skin = skinOf(app)
+    val bodyColor = if (top is AppView.LighthouseOpen) AlertTone.LighthouseWrap else skin.body
     val pad = when {
         app == AppId.ROOM && top == AppView.Root -> 0.dp
         app == AppId.MESSENGER && top == AppView.Root -> emDp(.75f)
@@ -107,13 +104,13 @@ fun AppHost(nav: PhoneNav, state: GameState, typing: Boolean, intents: GameInten
     val pinPad = if (state.pin != null) emDp(3.2f) else 0.dp
 
     Column(modifier.fillMaxSize().background(Slate)) {
-        AppBar(app, title, intents::back)
+        AppBar(app, skin, title, intents::back)
         BoxWithConstraints(
             Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .background(bodyColor)
-                .then(if (app == AppId.PARAN) Modifier.paranScanlines() else Modifier),
+                .skinPattern(skin),
         ) {
             val bodyWidth = maxWidth
             Column(
@@ -140,58 +137,171 @@ fun AppHost(nav: PhoneNav, state: GameState, typing: Boolean, intents: GameInten
     }
 }
 
+/** 앱 → 겉모습. 문서를 열어도 그 앱의 타이틀바와 바탕은 그대로 남는다. */
+fun skinOf(app: AppId): AppSkin = when (app) {
+    AppId.MESSENGER -> AppSkins.Messenger
+    AppId.WEB -> AppSkins.Web
+    AppId.INSTA -> AppSkins.Insta
+    AppId.FACEBOOK -> AppSkins.Facebook
+    AppId.PARAN -> AppSkins.Paran
+    AppId.ROOM -> AppSkins.Room
+    AppId.VAULT -> AppSkins.Vault
+    AppId.SETTINGS -> AppSkins.Settings
+}
+
+/**
+ * 타이틀바: [뒤로] [앱 아이콘] 제목 …… [앱 이름표].
+ * 바 색과 아래 2dp 강조선, 아이콘, 이름표가 모두 앱마다 달라서 한눈에 구분된다.
+ */
 @Composable
-private fun AppBar(app: AppId, title: String, onBack: () -> Unit) {
+private fun AppBar(app: AppId, skin: AppSkin, title: String, onBack: () -> Unit) {
     val type = StolenTheme.type
-    val bar = when {
-        app == AppId.PARAN -> ParanTone.Bar
-        app.alertChrome -> Blood
-        else -> TitleGreen
-    }
-    val backRule = if (app.alertChrome) AppTone.AlertBarBackRule else AppTone.BarBackRule
-    val codeColor = if (app.alertChrome) AppTone.AlertBarCode else AppTone.BarCode
     val backCd = stringResource(R.string.appbar_back_cd)
     Row(
         Modifier
             .fillMaxWidth()
             .height(AppBarHeight)
-            .background(bar)
-            .drawBehind {
-                // 아래 1px 검은 선 + 그 위 1px 아주 옅은 밝은 선 (inset 하이라이트)
-                drawRect(Color.White.copy(alpha = 0.04f), Offset(0f, size.height - 2.dp.toPx()), Size(size.width, 1.dp.toPx()))
-            }
-            .edge(Color.Black, 1.dp, Side.BOTTOM)
-            .padding(horizontal = emDp(.65f)),
+            .background(skin.bar)
+            .edge(skin.accent, 2.dp, Side.BOTTOM)
+            .padding(horizontal = emDp(.6f)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BasicText(
             text = stringResource(R.string.appbar_back),
-            style = type.keypad.copy(fontSize = ems(1.05f), lineHeight = ems(1.3f), color = Gold),
+            style = type.keypad.copy(fontSize = ems(1.05f), lineHeight = ems(1.3f), color = skin.accent),
             modifier = Modifier
                 .semantics { contentDescription = backCd }
-                .border(1.dp, backRule)
+                .border(1.dp, skin.accent.copy(alpha = 0.45f))
                 .tap(onClick = onBack)
                 .padding(horizontal = emDp(.55f)),
         )
-        Spacer(Modifier.width(emDp(.6f)))
+        Spacer(Modifier.width(emDp(.55f)))
+        PixelImage(
+            PixelArt.icon(app),
+            Modifier
+                .size(AppBarHeight - 12.dp)
+                .border(1.dp, skin.accent.copy(alpha = 0.6f)),
+        )
+        Spacer(Modifier.width(emDp(.55f)))
         BasicText(
             text = title,
-            style = type.ui.copy(fontSize = ems(.82f), color = Paper),
+            style = type.ui.copy(fontSize = ems(.86f), fontWeight = FontWeight.Bold, color = Paper),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(emDp(.6f)))
-        BasicText(app.code, style = type.ui.copy(fontSize = ems(.56f), letterSpacing = 0.14.em, color = codeColor))
+        BasicText(
+            text = app.homeLabel,
+            style = type.ui.copy(fontSize = ems(.66f), lineHeight = ems(.9f), color = skin.bar, fontWeight = FontWeight.Bold),
+            maxLines = 1,
+            modifier = Modifier
+                .background(skin.accent)
+                .padding(horizontal = emDp(.4f), vertical = 1.dp),
+        )
     }
 }
 
-/** 1998 천리안 화면의 주사선(3px 마다 1px 짙은 줄). 본문 영역 크기만큼만 긋는다. */
-private fun Modifier.paranScanlines(): Modifier = this.drawBehind {
-    var y = 0f
-    val line = Color.Black.copy(alpha = 0.2f)
-    while (y < size.height) {
-        drawRect(line, Offset(0f, y), Size(size.width, 1f))
-        y += 3f
+/** 앱 바탕 무늬. 본문 뒤에 한 번 그리고, 스크롤해도 따라 움직이지 않는다(벽지처럼). */
+private fun Modifier.skinPattern(skin: AppSkin): Modifier = this.drawBehind {
+    val ink = skin.patternInk
+    val px = 1.dp.toPx()
+    when (skin.pattern) {
+        SkinPattern.NONE -> Unit
+
+        SkinPattern.DOTS -> {
+            val step = 10.dp.toPx()
+            var y = step / 2
+            while (y < size.height) {
+                var x = step / 2
+                while (x < size.width) {
+                    drawRect(ink, Offset(x, y), Size(px * 1.5f, px * 1.5f))
+                    x += step
+                }
+                y += step
+            }
+        }
+
+        SkinPattern.GRID -> {
+            val step = 18.dp.toPx()
+            var x = 0f
+            while (x < size.width) {
+                drawRect(ink, Offset(x, 0f), Size(px, size.height))
+                x += step
+            }
+            var y = 0f
+            while (y < size.height) {
+                drawRect(ink, Offset(0f, y), Size(size.width, px))
+                y += step
+            }
+        }
+
+        SkinPattern.MOSAIC -> {
+            val cell = 14.dp.toPx()
+            var row = 0
+            var y = 0f
+            while (y < size.height) {
+                var col = 0
+                var x = 0f
+                while (x < size.width) {
+                    // 옅은 바둑판: 저해상도 사진 타일 느낌. 글자 뒤가 시끄럽지 않게 한 겹만.
+                    if ((row + col) % 2 == 0) drawRect(ink, Offset(x, y), Size(cell, cell))
+                    x += cell
+                    col++
+                }
+                y += cell
+                row++
+            }
+        }
+
+        SkinPattern.BRICKS -> {
+            val w = 28.dp.toPx()
+            val h = 14.dp.toPx()
+            var row = 0
+            var y = 0f
+            while (y < size.height) {
+                drawRect(ink, Offset(0f, y), Size(size.width, px))
+                var x = if (row % 2 == 0) 0f else w / 2
+                while (x < size.width) {
+                    drawRect(ink, Offset(x, y), Size(px, h))
+                    x += w
+                }
+                y += h
+                row++
+            }
+        }
+
+        SkinPattern.SCANLINES -> {
+            var y = 0f
+            while (y < size.height) {
+                drawRect(ink, Offset(0f, y), Size(size.width, 1f))
+                y += 3f
+            }
+        }
+
+        SkinPattern.HAZARD -> {
+            val step = 22.dp.toPx()
+            val band = 8.dp.toPx()
+            var x = -size.height
+            while (x < size.width) {
+                drawLine(ink, Offset(x, size.height), Offset(x + size.height, 0f), strokeWidth = band)
+                x += step
+            }
+        }
+
+        SkinPattern.PLUSES -> {
+            val step = 24.dp.toPx()
+            val arm = 3.dp.toPx()
+            var y = step / 2
+            while (y < size.height) {
+                var x = step / 2
+                while (x < size.width) {
+                    drawRect(ink, Offset(x - arm, y), Size(arm * 2 + px, px))
+                    drawRect(ink, Offset(x, y - arm), Size(px, arm * 2 + px))
+                    x += step
+                }
+                y += step
+            }
+        }
     }
 }

@@ -21,9 +21,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kr.paranos.stolenlife.data.AppId
 import kr.paranos.stolenlife.data.ChapterScript
 import kr.paranos.stolenlife.data.Chip
@@ -51,11 +53,14 @@ import kr.paranos.stolenlife.data.Reaction
 import kr.paranos.stolenlife.data.RoomSpot
 import kr.paranos.stolenlife.data.SaveStore
 import kr.paranos.stolenlife.data.Sender
+import kr.paranos.stolenlife.data.SoundChannel
 import kr.paranos.stolenlife.data.StoryEvent
+import kr.paranos.stolenlife.data.hasPins
 import kr.paranos.stolenlife.data.ChatMessage
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random
+import kotlin.time.TimeSource
 
 /**
  * 게임 엔진. 웹판 <script> 의 상태 변경 로직 전부를 옮겼다.
@@ -89,7 +94,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     val bgm: StateFlow<Bgm> = _state
         .map { st ->
             when {
-                !st.sound || st.endingReached -> Bgm.NONE
+                !st.sound || st.audio.bgm == 0 || st.endingReached -> Bgm.NONE
                 !st.started -> Bgm.TITLE
                 st.chapter >= 3 -> Bgm.SIEGE
                 st.chapter == 2 -> Bgm.INN
@@ -99,7 +104,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, Bgm.TITLE)
 
-    private val mono = MonologueEngine(viewModelScope) { tone(1300f, 0.012f, Wave.SQUARE, 0.008f) }
+    /** 배경음 크기 배율(기준 1.0). */
+    val bgmGain: StateFlow<Float> = _state
+        .map { it.audio.gain(SoundChannel.BGM) }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
+
+    private val mono = MonologueEngine(
+        scope = viewModelScope,
+        onKeystroke = { sfx(Sfx.TYPE_TICK) },
+        onLine = { line ->
+            if (s.started && s.monoLog.lastOrNull() != line) {
+                edit { copy(monoLog = (monoLog + line).takeLast(GameTuning.MONO_LOG_MAX)) }
+            }
+        },
+    )
     val monologue: StateFlow<MonologueUi> = mono.ui
 
     private var run: CoroutineScope = newRunScope()
@@ -109,6 +128,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private var toastSeq = 0L
     private var foreground = true
     private var savedGame: GameState? = null
+    private val spamUsed = mutableSetOf<String>()
+    private val spamCount = mutableMapOf<Int, Int>()
+
+    /** 엔딩에서 플레이어의 탭을 기다리는 문. 독백 바를 누르면 열린다. */
+    private var tapGate: CompletableDeferred<Unit>? = null
+
+    /** '대화 다시 보기' 동안 잠시 치워 둔 FIN 창 */
+    private var finShelved: Overlay.Fin? = null
     private val pendingSave = MutableStateFlow<GameState?>(null)
 
     private val s: GameState get() = _state.value
@@ -146,24 +173,43 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     private fun logit(kind: LogKind, text: String) = edit { copy(log = log + LogEntry(clock, kind, text)) }
 
-    private fun tone(frequency: Float, seconds: Float = 0.05f, wave: Wave = Wave.SQUARE, volume: Float = 0.035f, delayMs: Long = 0) {
-        if (s.sound) _feedback.tryEmit(Feedback.Tone(frequency, seconds, wave, volume, delayMs))
+    private fun sfx(sound: Sfx, variant: Int = 0) {
+        val channel = when (sound) {
+            Sfx.UI_CLICK -> SoundChannel.UI
+            Sfx.TYPE_TICK -> SoundChannel.TYPING
+            else -> SoundChannel.SFX
+        }
+        val gain = s.audio.gain(channel)
+        if (s.sound && gain > 0f) _feedback.tryEmit(Feedback.Sound(sound, gain, variant))
     }
 
     /** 버튼 반응음: 1998년 키보드 같은 짧은 딸깍. 높은 클릭 + 낮은 받침. */
     fun pressSound() {
-        tone(1900f, 0.012f, Wave.SQUARE, 0.012f)
-        tone(240f, 0.025f, Wave.TRIANGLE, 0.03f)
+        sfx(Sfx.UI_CLICK)
+    }
+
+    /**
+     * 독백 바가 조용해질 때까지 최대 [budgetMs] 기다리고, 실제로 기다린 시간을 돌려준다.
+     * 기다렸다면 독백이 끝나자마자 메시지가 튀어나오지 않게 숨 한 번 고른다.
+     */
+    private suspend fun awaitMonologueQuiet(budgetMs: Long): Long {
+        if (budgetMs <= 0) return 0
+        val quiet: (MonologueUi) -> Boolean = { !it.talking && !it.more }
+        if (quiet(mono.ui.value)) return 0
+        val started = TimeSource.Monotonic.markNow()
+        withTimeoutOrNull(budgetMs) { mono.ui.first(quiet) }
+        delay(GameTuning.WATSON_AFTER_MONO_MS)
+        return started.elapsedNow().inWholeMilliseconds
     }
 
     private fun haptic(kind: HapticKind) {
-        _feedback.tryEmit(Feedback.Haptic(kind))
+        if (s.audio.haptics) _feedback.tryEmit(Feedback.Haptic(kind))
     }
 
     /** 상태바 등대가 세 번 깜빡인다. 붉으면 경찰청으로 뭔가 새어 나갔다는 뜻. */
     private fun beacon(red: Boolean = false) {
         ui { copy(fx = fx.copy(beacon = fx.beacon + 1, beaconRed = red)) }
-        if (red) tone(196f, 0.18f, Wave.SQUARE, 0.04f) else tone(1760f, 0.04f, Wave.SQUARE, 0.015f)
+        sfx(if (red) Sfx.BEACON_RED else Sfx.BEACON)
     }
 
     private fun burst() = ui { copy(fx = fx.copy(burst = fx.burst + 1)) }
@@ -174,12 +220,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private fun say(line: String) = mono.say(listOf(line))
 
     private fun toast(content: ToastContent, action: ToastAction? = null) {
-        val toast = Toast(++toastSeq, content, action)
-        ui { copy(toasts = (toasts + toast).takeLast(GameTuning.TOAST_MAX)) }
+        // 같은 사람의 메시지가 아직 떠 있으면 새 토스트를 쌓지 않고 그 자리에서 숫자만 올린다.
+        // (WATSON 이 연달아 보내도 화면 위를 덮는 건 한 장뿐)
+        val grouped = (content as? ToastContent.Message)?.let { msg ->
+            _ui.value.toasts.firstOrNull { (it.content as? ToastContent.Message)?.contact == msg.contact }
+        }
+        val merged = if (grouped != null && content is ToastContent.Message) {
+            content.copy(count = (grouped.content as ToastContent.Message).count + 1)
+        } else {
+            content
+        }
+        val toast = Toast(++toastSeq, merged, action)
+        ui {
+            val rest = if (grouped != null) toasts.map { if (it.id == grouped.id) toast else it } else toasts + toast
+            copy(toasts = rest.takeLast(GameTuning.TOAST_MAX))
+        }
         viewModelScope.launch {
-            delay(GameTuning.TOAST_MS)
+            delay(toastMs(merged))
             ui { copy(toasts = toasts.filterNot { it.id == toast.id }) }
         }
+    }
+
+    private fun toastMs(content: ToastContent): Long {
+        val chars = when (content) {
+            is ToastContent.Message -> content.text.length
+            is ToastContent.Spam -> content.text.length
+            is ToastContent.Restored -> content.titles.sumOf { it.length }
+            is ToastContent.ChipAcquired -> 0
+        }
+        return (GameTuning.TOAST_MS + chars * GameTuning.TOAST_PER_CHAR_MS).coerceAtMost(GameTuning.TOAST_MAX_MS)
     }
 
     private val blocked: Boolean get() = _ui.value.locked
@@ -202,8 +271,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             while (isActive) {
                 delay(GameTuning.SPAM_INTERVAL_MS)
                 if (!foreground || !s.started || s.endingReached || _ui.value.overlay != null) continue
-                val text = repo.spamFor(s.chapter).random()
-                val reply = if (s.chapter == 3) Narration.spamSiege else Narration.spamCalm
+                val chapter = s.chapter
+                if ((spamCount[chapter] ?: 0) >= GameTuning.SPAM_PER_CHAPTER) continue
+                val text = repo.nextSpam(chapter, spamUsed) ?: continue
+                spamUsed += text
+                val nth = (spamCount[chapter] ?: 0) + 1
+                spamCount[chapter] = nth
+                val reply = if (chapter >= 3) Narration.spamSiege[minOf(nth, Narration.spamSiege.size) - 1] else Narration.spamCalm
                 toast(ToastContent.Spam(text), ToastAction.Say(reply))
             }
         }
@@ -231,6 +305,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         watsonTail = null
         watsonPending = 0
         chapterGate = null
+        tapGate = null
+        finShelved = null
+        spamUsed.clear()
+        spamCount.clear()
         mono.reset()
         ui { PhoneUi(fx = fx) }
     }
@@ -251,7 +329,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     }
 
     private suspend fun startGame() {
-        _state.value = GameState(started = true)
+        _state.value = GameState(started = true, sound = s.sound, audio = s.audio, calmScreen = s.calmScreen)
         save()
         enterChapter(repo.chapters.getValue(1))
     }
@@ -265,6 +343,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         watsonPending += specs.size
         val job = run.launch {
             previous?.join()
+            // 주인공이 혼잣말하는 동안 WATSON 은 끼어들지 않는다. '입력 중…' 으로 기다리다 독백이 끝나면 보낸다.
+            var patience = if (fast) 0L else GameTuning.WATSON_WAIT_FOR_MONO_MS
             for (spec in specs) {
                 watsonPending = max(0, watsonPending - 1)
                 if (spec.sender == Sender.WATSON) {
@@ -275,6 +355,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                         GameTuning.WATSON_BASE_MS + min(GameTuning.WATSON_MAX_EXTRA_MS, spec.text.length * GameTuning.WATSON_PER_CHAR_MS)
                     }
                     delay(wait)
+                    patience -= awaitMonologueQuiet(patience)
                     ui { copy(typing = false) }
                 }
                 appendMessage(spec)
@@ -282,7 +363,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                     edit { copy(unread = unread + 1) }
                     toast(ToastContent.Message(repo.contactName(s), spec.text), ToastAction.OpenMessenger)
                 }
-                if (spec.sender == Sender.WATSON) tone(990f, 0.06f, Wave.TRIANGLE, 0.03f) else tone(660f, 0.06f, Wave.TRIANGLE, 0.03f)
+                sfx(if (spec.sender == Sender.WATSON) Sfx.MSG_WATSON else Sfx.MSG_OTHER)
                 save()
             }
         }
@@ -304,7 +385,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         ui { copy(freshChips = freshChips + chip, drawer = if (drawer.open) drawer else drawer.copy(dot = true)) }
         if (!quiet) {
             toast(ToastContent.ChipAcquired(chip))
-            tone(1180f, 0.06f, Wave.TRIANGLE, 0.03f)
+            sfx(Sfx.CHIP_GET)
             haptic(HapticKind.TICK)
         }
         viewModelScope.launch {
@@ -345,6 +426,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     // ═════════════════════════════════════════════════════════════════════════
 
     private fun openAppTo(app: AppId, view: AppView? = null) {
+        sfx(Sfx.APP_OPEN, app.ordinal)
         ui {
             copy(
                 pinMenu = null,
@@ -381,9 +463,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     /** 시스템 뒤로 가기: 처리했으면 true. 홈에서 아무것도 안 열렸으면 false(앱 종료로 넘김). */
     fun handleSystemBack(): Boolean {
         val current = _ui.value
+        if (current.reviewing) {
+            backToFin()
+            return true
+        }
         if (current.locked) return true
         when (current.overlay) {
-            is Overlay.Keypad, Overlay.ResetConfirm -> {
+            is Overlay.Keypad, Overlay.ResetConfirm, is Overlay.MonologueLog -> {
                 closeOverlay()
                 return true
             }
@@ -413,7 +499,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                 logit(LogKind.READ, it)
                 beacon(red = true)
             }
-            say(s.resolve(document.monologue))
+            // [PIN] 을 아직 한 번도 안 써 본 사람이 붉은 밑줄 문서를 처음 열면, 사용법을 독백으로 한 번만 알려 준다.
+            // 토스트와 달리 독백은 내면 기록에 남아서 놓쳐도 다시 볼 수 있다.
+            val tip = if (!s.pinTaught && s.pin == null && s.deductions.isEmpty() && document.body.hasPins()) {
+                edit { copy(pinTaught = true) }
+                Narration.pinTip
+            } else {
+                emptyList()
+            }
+            say(s.resolve(document.monologue) + tip)
             story(StoryEvent.DocumentOpened(doc))
             save()
         } else {
@@ -446,7 +540,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     //  껍데기 입력
     // ═════════════════════════════════════════════════════════════════════════
 
-    override fun tapMonologue() = mono.tap()
+    override fun tapMonologue() {
+        // 엔딩에서 탭을 기다리는 중이면 독백 대신 그 문을 연다.
+        tapGate?.let { gate ->
+            gate.complete(Unit)
+            return
+        }
+        mono.tap()
+    }
+
+    /** [ms] 동안 기다리되, 그 사이 독백 바를 누르면 바로 넘어간다. 기다리는 동안 '눌러서 계속 ▼' 표시. */
+    private suspend fun waitOrTap(ms: Long) {
+        val gate = CompletableDeferred<Unit>()
+        tapGate = gate
+        ui { copy(prompt = true) }
+        try {
+            withTimeoutOrNull(ms) { gate.await() }
+        } finally {
+            if (tapGate === gate) tapGate = null
+            ui { copy(prompt = false) }
+        }
+    }
 
     override fun toggleDrawer() {
         if (blocked) return
@@ -454,19 +568,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     }
 
     private fun openDrawer(target: AppId?) {
-        val app = _ui.value.nav.app
+        val here = target ?: _ui.value.nav.app?.takeIf { it.searchable }
         ui {
             copy(
                 pinMenu = null,
-                drawer = drawer.copy(open = true, dot = false, target = target ?: app?.takeIf { it.searchable }),
+                drawer = drawer.copy(open = true, dot = false, target = here, choosing = here == null),
             )
         }
-        tone(520f, 0.04f, Wave.TRIANGLE, 0.02f)
+        sfx(Sfx.DRAWER)
     }
 
     override fun closeDrawer() = ui { copy(drawer = drawer.copy(open = false)) }
 
     override fun setDrawerFilter(filter: ChipFilter) = ui { copy(drawer = drawer.copy(filter = filter)) }
+
+    override fun setDrawerTarget(app: AppId) {
+        if (!app.searchable || !_ui.value.drawer.choosing) return
+        ui { copy(drawer = drawer.copy(target = app)) }
+    }
 
     override fun tapTrayChip(chip: Chip) {
         if (blocked) return
@@ -474,9 +593,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         val target = current.drawer.target ?: current.nav.app?.takeIf { it.searchable }
         if (target != null) {
             closeDrawer()
+            if (current.nav.app != target) sfx(Sfx.APP_OPEN, target.ordinal)
             search(target, chip)
         } else {
-            say(Narration.searchElsewhere(chip.label))
+            // 독백은 서랍에 가려 안 보이고, 검색 뒤에도 남아 헷갈린다. 고르기 줄을 붉게 흔드는 것으로 대신한다.
+            ui { copy(drawer = drawer.copy(nudge = drawer.nudge + 1)) }
+            sfx(Sfx.PIN_FAIL)
         }
     }
 
@@ -507,7 +629,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     override fun tapChip(chip: Chip) {
         if (blocked) return
-        if (!addChip(chip)) say(Narration.chipAlreadyHeld(chip.label))
+        if (!addChip(chip)) {
+            pressSound()
+            say(Narration.chipAlreadyHeld(chip.label))
+        }
     }
 
     override fun tapRedaction() {
@@ -539,7 +664,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         when (option) {
             PinOption.SET, PinOption.REPLACE -> {
                 edit { copy(pin = PinnedEvidence(menu.pin.pin, menu.pin.text, menu.source)) }
-                tone(880f, 0.05f)
+                sfx(Sfx.PIN_SET)
                 save()
                 say(Narration.PIN_FIXED)
             }
@@ -563,7 +688,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         val held = s.pin ?: return
         val pair = repo.pairFor(held.pin, tapped.pin)
         if (pair == null) {
-            tone(160f, 0.2f, Wave.SAWTOOTH, 0.03f)
+            sfx(Sfx.PIN_FAIL)
             say(Narration.crossMismatch.random())
             return
         }
@@ -577,9 +702,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         beacon(red = true)
         save()
         ui { copy(fx = fx.copy(flash = fx.flash + 1)) }
-        tone(220f, 0.1f)
-        tone(440f, 0.1f, delayMs = 100)
-        tone(880f, 0.2f, delayMs = 200)
+        sfx(Sfx.MATCH)
         ui { copy(overlay = Overlay.CrossCheck(held, tapped.text, source, pair.conclusion, s.clock, pair.deduction)) }
     }
 
@@ -618,21 +741,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         val spec = repo.locks.getValue(pad.lock)
         when (key) {
             KeypadKey.Delete -> {
-                tone(500f, 0.03f)
+                sfx(Sfx.KEY_DELETE)
                 ui { copy(overlay = pad.copy(entry = pad.entry.dropLast(1))) }
             }
 
             is KeypadKey.Digit -> {
-                if (pad.entry.length < GameTuning.KEYPAD_MAX_DIGITS) {
-                    tone(800f + key.value * 40f, 0.03f)
+                if (pad.entry.length < spec.code.length) {
+                    sfx(Sfx.KEY_DIGIT, key.value)
                     ui { copy(overlay = pad.copy(entry = pad.entry + key.value)) }
                 }
             }
 
             KeypadKey.Enter -> {
                 if (pad.entry == spec.code) {
-                    tone(1046f, 0.08f)
-                    tone(1568f, 0.12f, delayMs = 90)
+                    sfx(Sfx.UNLOCK)
                     ui { copy(overlay = null) }
                     edit { copy(unlocked = unlocked + pad.lock) }
                     tick()
@@ -641,7 +763,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                     return
                 }
                 val fails = pad.fails + 1
-                tone(140f, 0.25f, Wave.SAWTOOTH, 0.04f)
+                sfx(Sfx.WRONG_CODE)
                 haptic(HapticKind.DOUBLE_BUZZ)
                 say(if (fails >= GameTuning.KEYPAD_HINT_AFTER_FAILS) Narration.keypadWrongWithHint(spec.hint) else Narration.keypadWrong)
                 ui { copy(overlay = pad.copy(entry = "", fails = fails, shake = pad.shake + 1)) }
@@ -663,9 +785,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     override fun closeOverlay() {
         when (_ui.value.overlay) {
-            is Overlay.Keypad, Overlay.ResetConfirm -> ui { copy(overlay = null) }
+            is Overlay.Keypad, Overlay.ResetConfirm, is Overlay.MonologueLog -> ui { copy(overlay = null) }
             else -> Unit
         }
+    }
+
+    /** '0419 // 내면 기록' 태그: 지나간 독백을 다시 본다. */
+    override fun openMonologueLog() {
+        if (blocked || _ui.value.overlay != null) return
+        ui { copy(overlay = Overlay.MonologueLog(s.monoLog), pinMenu = null, drawer = drawer.copy(open = false)) }
     }
 
     // ═════════════════════════════════════════════════════════════════════════
@@ -758,7 +886,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     override fun dialModem() {
         if (blocked) return
-        if (s.sound) _feedback.tryEmit(Feedback.Modem)
+        sfx(Sfx.MODEM)
         say(Narration.MODEM_DIAL)
         run.launch {
             delay(MODEM_CONNECT_MS)
@@ -768,7 +896,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     override fun enterParan() {
         if (blocked) return
-        tone(660f, 0.05f)
+        sfx(Sfx.PARAN_ENTER)
         push(AppView.ParanMenu)
         say(Narration.PARAN_ENTER)
     }
@@ -797,7 +925,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     }
 
     private suspend fun chapterCard(script: ChapterScript) {
-        tone(110f, 0.5f, Wave.SAWTOOTH, 0.05f)
+        sfx(Sfx.CHAPTER)
         val gate = CompletableDeferred<Unit>()
         chapterGate = gate
         ui { copy(overlay = Overlay.Chapter(script.card, s.clock), drawer = drawer.copy(open = false), pinMenu = null) }
@@ -839,8 +967,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             is Landing.App -> openAppTo(landing.app)
             is Landing.Doc -> {
                 openAppTo(landing.app, AppView.Doc(landing.doc))
-                tone(988f, 0.1f)
-                tone(988f, 0.1f, delayMs = 160)
+                sfx(Sfx.NEWS)
             }
         }
         say(script.monologue, queued = script.monologueQueued)
@@ -854,7 +981,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     override fun proxyHoldStarted() {
         if (blocked || s.proxyOff) return
-        tone(200f, 1.4f, Wave.SAWTOOTH, 0.02f)
+        sfx(Sfx.PROXY_HOLD)
     }
 
     override fun killProxy() {
@@ -870,7 +997,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         save()
         repeat(4) { i ->
             burst()
-            tone(80f + i * 60f, 0.2f, Wave.SAWTOOTH, 0.05f)
+            sfx(Sfx.PROXY_COLLAPSE, i)
             delay(PROXY_BURST_MS)
             delay(PROXY_BURST_GAP_MS)
         }
@@ -920,23 +1047,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
                 delay(GameTuning.FLOOD_HAPTIC_INTERVAL_MS)
             }
         }
-        for (spec in script.flood) {
-            delay(
-                if (spec.sender == Sender.WATSON) {
-                    GameTuning.FLOOD_BASE_MS + min(GameTuning.FLOOD_MAX_EXTRA_MS, spec.text.length * GameTuning.FLOOD_PER_CHAR_MS)
-                } else {
-                    GameTuning.FLOOD_ALERT_MS
-                },
-            )
-            appendMessage(spec, if (spec.sender == Sender.POLICE_LOG) policeDump else spec.text)
+        // 독백 바를 비우고, 고백이 한 통씩 읽힐 시간을 준다.
+        mono.reset()
+        delay(GameTuning.FLOOD_FIRST_MS)
+        script.flood.forEachIndexed { index, spec ->
+            val text = if (spec.sender == Sender.POLICE_LOG) policeDump else spec.text
+            appendMessage(spec, text)
             if (spec.sender == Sender.ALERT) {
-                tone(330f, 0.07f, Wave.SAWTOOTH, 0.04f)
+                sfx(Sfx.MSG_ALERT)
                 burst()
             } else {
-                tone(990f, 0.07f, Wave.TRIANGLE, 0.04f)
+                sfx(Sfx.MSG_WATSON)
+            }
+            if (index < script.flood.lastIndex) {
+                waitOrTap(min(GameTuning.FLOOD_READ_MAX_MS, GameTuning.FLOOD_READ_BASE_MS + text.length * GameTuning.FLOOD_READ_PER_CHAR_MS))
             }
         }
         pulse.cancel()
+        // 마지막 메시지를 곱씹을 시간. 플레이어가 누르면 경찰이 들이닥친다.
+        waitOrTap(GameTuning.ENDING_FINAL_WAIT_MS)
         heartbeat.cancel()
         save()
         delay(ENDING_RAID_DELAY_MS)
@@ -946,8 +1075,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     private suspend fun raid() {
         val script = repo.ending
         ui { copy(raid = RaidStage.BANG, fx = fx.copy(shake = fx.shake + 1)) }
-        tone(70f, 0.5f, Wave.SAWTOOTH, 0.2f)
-        tone(55f, 0.7f, Wave.SQUARE, 0.12f)
+        sfx(Sfx.RAID)
         haptic(HapticKind.DOUBLE_BUZZ)
         delay(RAID_SHOUT_MS)
         ui { copy(raid = RaidStage.SHOUT) }
@@ -972,6 +1100,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         }
     }
 
+    /** FIN 창을 잠시 치우고 엔딩 메신저를 다시 읽는다. 다른 조작은 막아 둔다(스크롤만 가능). */
+    override fun reviewEnding() {
+        val fin = _ui.value.overlay as? Overlay.Fin ?: return
+        finShelved = fin
+        ui { copy(overlay = null, locked = true, reviewing = true, nav = PhoneNav(AppId.MESSENGER, listOf(AppView.Root))) }
+    }
+
+    override fun backToFin() {
+        val fin = finShelved ?: return
+        finShelved = null
+        ui { copy(overlay = fin, locked = false, reviewing = false) }
+    }
+
     override fun restartFromFin() {
         if (_ui.value.overlay !is Overlay.Fin) return
         newGame()
@@ -985,6 +1126,37 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         if (blocked) return
         edit { copy(sound = !sound) }
         save()
+    }
+
+    /** 크기를 바꾸면 그 소리를 바로 한 번 들려준다. */
+    override fun setVolume(channel: SoundChannel, level: Int) {
+        if (blocked) return
+        edit { copy(audio = audio.with(channel, level)) }
+        save()
+        when (channel) {
+            SoundChannel.BGM -> Unit
+            SoundChannel.SFX -> sfx(Sfx.MSG_WATSON)
+            SoundChannel.UI -> pressSound()
+            SoundChannel.TYPING -> run.launch {
+                repeat(4) {
+                    sfx(Sfx.TYPE_TICK)
+                    delay(78)
+                }
+            }
+        }
+    }
+
+    override fun toggleCalmScreen() {
+        if (blocked) return
+        edit { copy(calmScreen = !calmScreen) }
+        save()
+    }
+
+    override fun toggleHaptics() {
+        if (blocked) return
+        edit { copy(audio = audio.copy(haptics = !audio.haptics)) }
+        save()
+        haptic(HapticKind.TICK)
     }
 
     override fun askReset() {
@@ -1005,7 +1177,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     override fun jump(to: DemoJump) {
         if (blocked) return
         resetRun()
-        _state.value = repo.demoState(to)
+        _state.value = repo.demoState(to).copy(sound = s.sound, audio = s.audio, calmScreen = s.calmScreen)
         save()
         when (to) {
             DemoJump.CHAPTER_2 -> run.launch { enterChapterTwo() }
@@ -1029,7 +1201,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         const val RESTORED_TITLE_CHARS = 14
         const val ENDING_BEACON_MS = 800L
         const val ENDING_REVEAL_DELAY_MS = 900L
-        const val ENDING_RAID_DELAY_MS = 1_800L
+        const val ENDING_RAID_DELAY_MS = 600L
         const val RAID_SHOUT_MS = 1_000L
         const val RAID_AFTERMATH_MS = 2_200L
         const val RAID_FIN_MS = 1_200L

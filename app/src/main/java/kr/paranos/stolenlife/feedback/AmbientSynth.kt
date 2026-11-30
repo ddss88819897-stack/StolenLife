@@ -48,7 +48,20 @@ class AmbientSynth {
         val heartEvery: Float = 0f,
         val heartLevel: Float = 0f,
         val siren: Float = 0f,
-    )
+        /**
+         * 화음 진행. [pad] 대신 이 화음들을 [chordSeconds] 마다 차례로 돈다.
+         * 화음끼리 음 개수가 같아야 하고, 바뀔 때는 1.5초쯤 걸려 미끄러지듯 넘어간다.
+         */
+        val chords: List<FloatArray> = emptyList(),
+        val chordSeconds: Float = 8f,
+        /** 화음 밑음을 한 옥타브 아래로 짚는 낮은 베이스. 0 이면 없음 */
+        val bassEvery: Float = 0f,
+        val bassLevel: Float = 0f,
+        /** 잔향(넓은 공간)의 양 */
+        val space: Float = 0.25f,
+    ) {
+        val progression: List<FloatArray> get() = chords.ifEmpty { listOf(pad) }
+    }
 
     private class Note(val frequency: Float, val start: Long, val level: Float, val decay: Float) {
         var phase = 0.0
@@ -56,6 +69,11 @@ class AmbientSynth {
 
     private val lock = Object()
     private var requested = Bgm.NONE
+
+    /** 설정의 배경음 크기(기준 1.0). 바뀌면 0.2초쯤 걸려 따라간다. */
+    @Volatile
+    private var volume = 1f
+    private var volumeNow = 1.0
     private var running = true
 
     private var current: Mood? = null
@@ -65,6 +83,20 @@ class AmbientSynth {
 
     private var clock = 0L
     private val padPhases = DoubleArray(16)
+    private val padNow = DoubleArray(8)
+    private var chordIndex = 0
+    private var nextChord = 0L
+    private var bassPhase = 0.0
+    private var bassStart = Long.MIN_VALUE
+    private var bassFrequency = 55.0
+    private var nextBass = 0L
+
+    // 잔향: 빗살 지연선 4개 + 전대역 통과 2개(슈뢰더 방식). 22.05kHz 기준 길이.
+    private val combs = arrayOf(DoubleArray(558), DoubleArray(594), DoubleArray(638), DoubleArray(678))
+    private val combIndex = IntArray(4)
+    private val combDamp = DoubleArray(4)
+    private val allpasses = arrayOf(DoubleArray(278), DoubleArray(112))
+    private val allpassIndex = IntArray(2)
     private var lowpass = 0.0
     private var sirenPhase = 0.0
     private var humPhase = 0.0
@@ -101,6 +133,10 @@ class AmbientSynth {
             requested = bgm
             lock.notifyAll()
         }
+    }
+
+    fun setVolume(gain: Float) {
+        volume = gain.coerceIn(0f, 3f)
     }
 
     fun release() {
@@ -149,6 +185,12 @@ class AmbientSynth {
             current = moodOf(requested)
             notes.clear()
             nextNote = clock + RATE * 2L
+            current?.let { m ->
+                chordIndex = 0
+                nextChord = clock + (m.chordSeconds * RATE).toLong()
+                m.progression[0].forEachIndexed { k, f -> padNow[k] = f.toDouble() }
+                nextBass = clock + RATE
+            }
             gain = 0.0
             target = if (current != null) 1.0 else 0.0
         }
@@ -170,20 +212,47 @@ class AmbientSynth {
             val n = clock + i
             val sec = n.toDouble() / RATE
             gain += (target - gain) * fade * 4.0
+            volumeNow += (volume - volumeNow) * VOLUME_SLEW
             val wow = 1.0 + mood.wow * sin(TAU * 0.31 * sec)
+
+            // ── 화음 진행: 때가 되면 다음 화음으로, 음마다 천천히 미끄러져 간다
+            val progression = mood.progression
+            if (progression.size > 1 && n >= nextChord) {
+                chordIndex = (chordIndex + 1) % progression.size
+                nextChord = n + (mood.chordSeconds * RATE).toLong()
+            }
+            val chord = progression[chordIndex]
 
             // ── 패드
             var pad = 0.0
-            for (k in mood.pad.indices) {
+            for (k in chord.indices) {
+                padNow[k] += (chord[k] - padNow[k]) * CHORD_GLIDE
                 val swellK = 0.6 + 0.4 * sin(TAU * (0.045 + 0.017 * k) * sec + k)
                 for (side in 0..1) {
                     val index = k * 2 + side
-                    val f = mood.pad[k] * wow + if (side == 0) -mood.beat / 2 else mood.beat / 2
+                    val f = padNow[k] * wow + if (side == 0) -mood.beat / 2 else mood.beat / 2
                     padPhases[index] = (padPhases[index] + f / RATE) % 1.0
-                    pad += sin(TAU * padPhases[index]) * swellK
+                    // 사인 + 옅은 2배음: 오르간처럼 조금 더 따뜻하게
+                    val ph = TAU * padPhases[index]
+                    pad += (sin(ph) + 0.18 * sin(2 * ph)) * swellK
                 }
             }
-            var mix = pad * mood.padLevel / (mood.pad.size * 2)
+            var mix = pad * mood.padLevel / (chord.size * 2)
+
+            // ── 베이스: 화음 밑음 한 옥타브 아래를 둥- 하고 짚는다
+            if (mood.bassEvery > 0f) {
+                if (n >= nextBass) {
+                    bassStart = n
+                    bassFrequency = chord[0] / 2.0
+                    nextBass = n + (mood.bassEvery * RATE).toLong()
+                }
+                val age = (n - bassStart).toDouble()
+                if (age >= 0 && age < RATE * 3) {
+                    bassPhase = (bassPhase + bassFrequency / RATE) % 1.0
+                    val env = exp(-age / (0.9 * RATE)) * minOf(1.0, age / (0.03 * RATE))
+                    mix += sin(TAU * bassPhase) * env * mood.bassLevel
+                }
+            }
 
             // ── 웅웅거림(냉각기)
             if (mood.humLevel > 0f) {
@@ -249,9 +318,34 @@ class AmbientSynth {
                 mix += sin(TAU * sirenPhase) * mood.siren * ebb * ebb
             }
 
-            buffer[i] = (tanh(mix * gain * MASTER) * Short.MAX_VALUE).toInt().toShort()
+            val wet = reverb(mix)
+            val out = mix * (1.0 - mood.space * 0.5) + wet * mood.space
+            buffer[i] = (tanh(out * gain * volumeNow * MASTER) * Short.MAX_VALUE).toInt().toShort()
         }
         clock += buffer.size
+    }
+
+    /** 슈뢰더 잔향 한 샘플. */
+    private fun reverb(x: Double): Double {
+        var sum = 0.0
+        for (c in combs.indices) {
+            val line = combs[c]
+            val out = line[combIndex[c]]
+            combDamp[c] = out * (1 - REVERB_DAMP) + combDamp[c] * REVERB_DAMP
+            line[combIndex[c]] = x * 0.25 + combDamp[c] * REVERB_FEEDBACK
+            combIndex[c] = (combIndex[c] + 1) % line.size
+            sum += out
+        }
+        var y = sum
+        for (a in allpasses.indices) {
+            val line = allpasses[a]
+            val buf = line[allpassIndex[a]]
+            val out = -y + buf
+            line[allpassIndex[a]] = y + buf * 0.5
+            allpassIndex[a] = (allpassIndex[a] + 1) % line.size
+            y = out
+        }
+        return y
     }
 
     private fun moodOf(bgm: Bgm): Mood? = when (bgm) {
@@ -270,6 +364,17 @@ class AmbientSynth {
             noteLevel = 0.045f,
             noteDecay = 0.9f,
             wow = 0.002f,
+            // Am - F - C - G: 바다 위로 천천히 도는 진행
+            chords = listOf(
+                floatArrayOf(110.00f, 164.81f, 261.63f),
+                floatArrayOf(87.31f, 130.81f, 220.00f),
+                floatArrayOf(130.81f, 196.00f, 261.63f),
+                floatArrayOf(98.00f, 146.83f, 246.94f),
+            ),
+            chordSeconds = 8f,
+            bassEvery = 4f,
+            bassLevel = 0.05f,
+            space = 0.35f,
         )
 
         // D 공허 5도. 냉각기 60Hz 웅웅거림, 천장에서 떨어지는 짧은 물방울.
@@ -286,6 +391,15 @@ class AmbientSynth {
             noteGap = 3f..8f,
             noteLevel = 0.03f,
             noteDecay = 0.16f,
+            // 3음 없는 빈 5도끼리만 오간다: 차갑고 넓은 창고
+            chords = listOf(
+                floatArrayOf(73.42f, 110.00f, 146.83f),
+                floatArrayOf(58.27f, 87.31f, 116.54f),
+                floatArrayOf(73.42f, 110.00f, 146.83f),
+                floatArrayOf(65.41f, 98.00f, 130.81f),
+            ),
+            chordSeconds = 12f,
+            space = 0.45f,
         )
 
         // F단조. 늘어진 카세트 테이프, 낡은 오르골, 벽시계.
@@ -303,6 +417,17 @@ class AmbientSynth {
             wow = 0.006f,
             tickEvery = 1f,
             tickLevel = 0.03f,
+            // Fm - Db - Bbm - C7: 오래된 여관의 쓸쓸한 왈츠 같은 진행
+            chords = listOf(
+                floatArrayOf(87.31f, 130.81f, 207.65f, 261.63f),
+                floatArrayOf(69.30f, 138.59f, 174.61f, 261.63f),
+                floatArrayOf(58.27f, 116.54f, 174.61f, 277.18f),
+                floatArrayOf(65.41f, 130.81f, 164.81f, 233.08f),
+            ),
+            chordSeconds = 7f,
+            bassEvery = 3.5f,
+            bassLevel = 0.04f,
+            space = 0.3f,
         )
 
         // C 와 F#(삼전음). 심장 박동이 깔리고, 멀리서 사이렌이 밀려왔다 빠진다.
@@ -320,6 +445,15 @@ class AmbientSynth {
             heartEvery = 0.95f,
             heartLevel = 0.16f,
             siren = 0.012f,
+            // 삼전음이 반음씩 짓눌렀다 올라온다: 조여 오는 포위망
+            chords = listOf(
+                floatArrayOf(65.41f, 92.50f, 130.81f),
+                floatArrayOf(61.74f, 87.31f, 123.47f),
+                floatArrayOf(65.41f, 92.50f, 130.81f),
+                floatArrayOf(69.30f, 98.00f, 138.59f),
+            ),
+            chordSeconds = 6f,
+            space = 0.3f,
         )
     }
 
@@ -330,5 +464,11 @@ class AmbientSynth {
 
         /** 효과음보다 한 발 뒤에 깔리도록 */
         const val MASTER = 1.6
+        const val VOLUME_SLEW = 1.0 / (RATE * 0.05)
+
+        /** 화음이 바뀔 때 음이 미끄러지는 속도(약 1.5초) */
+        const val CHORD_GLIDE = 1.0 / (RATE * 0.5)
+        const val REVERB_FEEDBACK = 0.80
+        const val REVERB_DAMP = 0.35
     }
 }

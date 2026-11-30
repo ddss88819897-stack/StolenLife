@@ -32,6 +32,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import kotlinx.coroutines.delay
@@ -51,8 +54,8 @@ import kr.paranos.stolenlife.ui.theme.Void
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.FilterQuality
 
-val StatusBarHeight: Dp = 22.dp
-val NavBarHeight: Dp = 36.dp
+val StatusBarHeight: Dp = 26.dp
+val NavBarHeight: Dp = 42.dp
 
 // ═════════════════════════════════════════════════════════════════════════════
 //  상태바: 시계 · 등대 · ParanOS 98 · P98 · 신호 · 배터리
@@ -188,9 +191,14 @@ fun MonologueBar(
     exposed: Boolean,
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
+    /** 엔딩에서 '눌러서 계속 ▼' 를 띄운다 */
+    prompt: Boolean = false,
+    /** '0419 // 내면 기록' 태그를 눌렀을 때: 지난 독백 보기 */
+    onLog: () -> Unit = {},
 ) {
     val type = StolenTheme.type
     val scroll = rememberScrollState()
+    val logCd = stringResource(R.string.mono_log_cd)
     LaunchedEffect(text) { scroll.scrollTo(scroll.maxValue) }
     Box(
         modifier
@@ -212,6 +220,8 @@ fun MonologueBar(
                     .clip(StolenShapes.TagCut)
                     .background(ShellTone.MonoTag)
                     .border(1.dp, LineGreen, StolenShapes.TagCut)
+                    .semantics { contentDescription = logCd }
+                    .tap(onClick = onLog)
                     .padding(horizontal = emDp(.4f), vertical = emDp(.28f)),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -225,10 +235,23 @@ fun MonologueBar(
                 style = type.monologue.copy(fontSize = ems(.86f), lineHeight = ems(.86f * 1.55f), color = ShellTone.MonoText),
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(scroll),
+                    .verticalScroll(scroll)
+                    // 오른쪽 아래 ▼(다음 대사) 표시와 글자가 겹치지 않게 비워 둔다
+                    .padding(end = emDp(.8f)),
             )
         }
-        if (more) {
+        if (prompt) {
+            // 엔딩: 무엇을 눌러야 하는지 글자로 분명히 알려 준다.
+            BlinkText(
+                text = stringResource(R.string.mono_prompt),
+                style = type.ui.copy(fontSize = ems(.72f), color = Gold, fontWeight = FontWeight.Bold),
+                periodMs = 1200,
+                low = 0.45f,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = emDp(.85f), bottom = emDp(.35f)),
+            )
+        } else if (more) {
             BlinkText(
                 text = stringResource(R.string.mono_more),
                 style = type.ui.copy(fontSize = ems(.58f), color = Gold),

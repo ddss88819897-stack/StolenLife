@@ -12,6 +12,7 @@ import kr.paranos.stolenlife.data.ParanBoard
 import kr.paranos.stolenlife.data.ProfileId
 import kr.paranos.stolenlife.data.Reaction
 import kr.paranos.stolenlife.data.RoomSpot
+import kr.paranos.stolenlife.data.SoundChannel
 
 /**
  * 화면이 ViewModel 에 보낼 수 있는 모든 입력. 웹판 click 핸들러의 data-* 분기와 act() 를 한데 모았다.
@@ -29,6 +30,7 @@ interface GameIntents {
     fun toggleDrawer()
     fun closeDrawer()
     fun setDrawerFilter(filter: ChipFilter)
+    fun setDrawerTarget(app: AppId)
     fun tapTrayChip(chip: Chip)
     fun hint()
     fun openChipPicker()
@@ -55,6 +57,8 @@ interface GameIntents {
     fun confirmOtp()
     fun answerReset(yes: Boolean)
     fun restartFromFin()
+    fun reviewEnding()
+    fun backToFin()
 
     // 앱별
     fun messageAction(command: Command)
@@ -66,6 +70,10 @@ interface GameIntents {
     fun proxyHoldStarted()
     fun killProxy()
     fun toggleSound()
+    fun setVolume(channel: SoundChannel, level: Int)
+    fun toggleHaptics()
+    fun toggleCalmScreen()
+    fun openMonologueLog()
     fun askReset()
     fun jump(to: DemoJump)
 }

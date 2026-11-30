@@ -96,8 +96,8 @@ app/src/main/java/kr/paranos/stolenlife/
 
 | 서체 | 쓰임 | 라이선스 |
 |---|---|---|
-| 나눔명조 | 문서 · 챕터 제목 | SIL Open Font License 1.1 |
-| 나눔고딕코딩 | UI 본문 | SIL Open Font License 1.1 (`assets/fonts/OFL-NanumGothicCoding.txt`) |
+| 나눔명조 | 문서 · 챕터 제목 | SIL Open Font License 1.1 (`assets/fonts/OFL-Nanum.txt`) |
+| 갈무리11 | UI 본문 (픽셀) | SIL Open Font License 1.1 (`assets/fonts/OFL-Galmuri.txt`) |
 | 둥근모꼴 | 시계 · 키패드 · 터미널 | SIL Open Font License 1.1 |
 
 서체 파일은 각 라이선스에 따라 함께 배포합니다. 게임 속 인물 · 단체 · 지명은 모두 허구입니다.

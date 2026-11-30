@@ -25,6 +25,8 @@ class MonologueEngine(
     private val scope: CoroutineScope,
     /** 세 글자마다 나는 타자 소리 */
     private val onKeystroke: () -> Unit,
+    /** 새 줄을 찍기 시작할 때. '내면 기록'에 남긴다. */
+    private val onLine: (String) -> Unit = {},
 ) {
     private class Line(val text: String, val auto: Boolean, var done: CompletableDeferred<Unit>?)
 
@@ -105,6 +107,7 @@ class MonologueEngine(
         }
         current = line
         full = false
+        onLine(line.text)
         _ui.value = MonologueUi(text = "", talking = true, more = queue.isNotEmpty())
         job = scope.launch {
             var shown = 0

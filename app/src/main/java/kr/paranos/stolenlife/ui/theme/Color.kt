@@ -1,5 +1,6 @@
 package kr.paranos.stolenlife.ui.theme
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /*
@@ -79,7 +80,7 @@ object WindowTone {
     val KeyPressed = Color(0xFF3A423E)
     val CrossHeading = Color(0xFFDBA595)
     val CrossConclusion = Color(0xFF0C0E0D)
-    val ChapterHint = Color(0xFF56605A)
+    val ChapterHint = Color(0xFFA7B0AA)   // 깜빡임 최저(70%)에서도 4.5:1 이상
 }
 
 /** 홈 런처와 일반 앱 화면 */
@@ -88,7 +89,7 @@ object AppTone {
     val TickerRule = Color(0xFF333B37)
     val IconLabel = Color(0xFFB5BEB8)
     val IconWell = Color(0xFF0F1312)
-    val BuildLabel = Color(0xFF4F5953)
+    val BuildLabel = Color(0xFF7A857F)    // 4.8:1
     val BarCode = Color(0xFF6F8A78)
     val BarBackRule = Color(0xFF2F4A39)
     val AlertBarBackRule = Color(0xFF6A2A2A)
@@ -127,7 +128,7 @@ object ChatTone {
     val AlertText = Color(0xFFE2A597)
     val AlertEdge = Color(0xFFC0504A)
     val LogBubble = Color(0xFF0A0D0B)
-    val Footer = Color(0xFF4F5953)
+    val Footer = Color(0xFF7A857F)        // 4.7:1
 }
 
 /** 1998 천리안 터미널 */
@@ -252,4 +253,47 @@ object ScopeTone {
 object IconTone {
     val Ink = Color(0xFFC9D3C9)
     val Ground = Color(0xFF0F1312)
+}
+
+/** 앱마다 깔리는 바탕 무늬. 전부 1px 선과 사각형만 쓴다(그라데이션 없음). */
+enum class SkinPattern { DOTS, GRID, MOSAIC, BRICKS, SCANLINES, HAZARD, PLUSES, NONE }
+
+/**
+ * 앱 한 개의 겉모습. 타이틀바 색 · 강조색 · 본문 바탕 · 무늬가 앱마다 달라서
+ * 화면 위쪽만 봐도 지금 어느 앱 안에 있는지 알 수 있다.
+ */
+@Immutable
+class AppSkin(
+    val bar: Color,
+    val accent: Color,
+    val body: Color,
+    val pattern: SkinPattern,
+    /** 무늬 선 색. 본문 글씨를 가리지 않게 아주 옅다. */
+    val patternInk: Color,
+)
+
+object AppSkins {
+    /** 보안 메신저: 암녹색 + 점 격자(감청 방지 회선) */
+    val Messenger = AppSkin(Color(0xFF1C3B2A), Color(0xFF8FD6A6), Color(0xFF0F1512), SkinPattern.DOTS, Color(0x1A8FD6A6))
+
+    /** ParanNet 검색: 남색 + 모눈(브라우저) */
+    val Web = AppSkin(Color(0xFF1A3050), Color(0xFF8DBBEA), Color(0xFF10151C), SkinPattern.GRID, Color(0x148DBBEA))
+
+    /** InstaPixel: 자주 + 모자이크 타일(사진 앱) */
+    val Insta = AppSkin(Color(0xFF4E1F42), Color(0xFFE39AC4), Color(0xFF191218), SkinPattern.MOSAIC, Color(0x08E39AC4))
+
+    /** FaceBook 95: 군청 타이틀바 + 청록 바탕화면 벽돌무늬(1995년 PC) */
+    val Facebook = AppSkin(Color(0xFF1B2A7A), Color(0xFFAFC0F2), Color(0xFF0E2626), SkinPattern.BRICKS, Color(0x1470C8C8))
+
+    /** 파란누리: 1998 통신 파란 화면 + 주사선 */
+    val Paran = AppSkin(ParanTone.Bar, ParanTone.Yellow, Paran98, SkinPattern.SCANLINES, Color(0x33000000))
+
+    /** 203호: 낡은 벽지색. 방 그림이 본문을 채운다. */
+    val Room = AppSkin(Color(0xFF3A2C1C), Color(0xFFD8B46A), RoomTone.Body, SkinPattern.NONE, Color.Transparent)
+
+    /** 금고95: 핏빛 + 사선 경고띠 */
+    val Vault = AppSkin(Blood, Color(0xFFE8B86A), VaultTone.Body, SkinPattern.HAZARD, Color(0x12D8B46A))
+
+    /** 설정: 회색 시스템 창 + 십자 표식 */
+    val Settings = AppSkin(Color(0xFF3B4240), Color(0xFFC9D0CB), Color(0xFF171A19), SkinPattern.PLUSES, Color(0x16C9D0CB))
 }

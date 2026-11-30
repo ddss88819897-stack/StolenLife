@@ -20,6 +20,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import kr.paranos.stolenlife.ui.components.RetroButton
+import kr.paranos.stolenlife.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -92,8 +96,8 @@ fun StolenLifeApp(vm: GameViewModel) {
             .fillMaxSize()
             .background(Void)
             .windowInsetsPadding(WindowInsets.displayCutout)
-            .screenShake(ui.fx.shake)
-            .screenFlash(ui.fx.flash)
+            .screenShake(ui.fx.shake, enabled = !state.calmScreen)
+            .screenFlash(ui.fx.flash, enabled = !state.calmScreen)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     anchor = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
@@ -109,8 +113,8 @@ fun StolenLifeApp(vm: GameViewModel) {
                             .weight(1f)
                             .fillMaxWidth()
                             .clipToBounds()
-                            .chromaticAberration(state.glitch)
-                            .screenBurst(ui.fx.burst),
+                            .chromaticAberration(if (state.calmScreen) 0 else state.glitch)
+                            .screenBurst(ui.fx.burst, enabled = !state.calmScreen),
                     ) {
                         NavHost(
                             navController = navController,
@@ -140,6 +144,16 @@ fun StolenLifeApp(vm: GameViewModel) {
                     }
                 }
                 ui.raid?.let { RaidOverlay(it) }
+                if (ui.reviewing) {
+                    // '대화 다시 보기' 중: 메신저를 마음껏 스크롤하고, 다 읽으면 FIN 으로 돌아간다.
+                    RetroButton(
+                        text = stringResource(R.string.review_back),
+                        onClick = vm::backToFin,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp),
+                    )
+                }
             }
             MonologueBar(
                 text = mono.text.ifEmpty { if (onBoot) MONO_IDLE else "" },
@@ -148,6 +162,8 @@ fun StolenLifeApp(vm: GameViewModel) {
                 glitch = state.glitch,
                 exposed = state.proxyOff,
                 onTap = vm::tapMonologue,
+                prompt = ui.prompt,
+                onLog = vm::openMonologueLog,
             )
             SystemNavBar(
                 chipCount = state.chips.size,
@@ -175,6 +191,7 @@ fun StolenLifeApp(vm: GameViewModel) {
                 fresh = ui.freshChips,
                 onClose = vm::closeDrawer,
                 onFilter = vm::setDrawerFilter,
+                onTarget = vm::setDrawerTarget,
                 onChip = vm::tapTrayChip,
                 modifier = Modifier.padding(bottom = NavBarHeight),
             )
@@ -186,6 +203,6 @@ fun StolenLifeApp(vm: GameViewModel) {
         )
         ui.pinMenu?.let { PinMenuPopup(it, anchor, vm::choosePinOption, vm::dismissPinMenu) }
         ui.overlay?.let { OverlayHost(it, vm) }
-        CrtScanlines(state.glitch)
+        CrtScanlines(if (state.calmScreen) 0 else state.glitch)
     }
 }

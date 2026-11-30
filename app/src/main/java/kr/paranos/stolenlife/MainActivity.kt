@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.CompositionLocalProvider
 import kr.paranos.stolenlife.feedback.AmbientSynth
 import kr.paranos.stolenlife.feedback.Haptics
+import kr.paranos.stolenlife.feedback.SoundBank
 import kr.paranos.stolenlife.feedback.ToneSynth
 import kr.paranos.stolenlife.ui.StolenLifeApp
 import kr.paranos.stolenlife.ui.components.LocalPressSound
@@ -51,8 +52,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 game.feedback.collect { signal ->
                     when (signal) {
-                        is Feedback.Tone -> synth.play(signal.frequency, signal.seconds, signal.wave, signal.volume, signal.delayMs)
-                        Feedback.Modem -> synth.modem()
+                        is Feedback.Sound -> synth.play(SoundBank.voices(signal.sfx, signal.variant), signal.gain)
                         is Feedback.Haptic -> haptics.perform(signal.kind)
                     }
                 }
@@ -67,6 +67,9 @@ class MainActivity : ComponentActivity() {
                     ambient.set(Bgm.NONE)
                 }
             }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { game.bgmGain.collect(ambient::setVolume) }
         }
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) = game.onForegroundChanged(true)

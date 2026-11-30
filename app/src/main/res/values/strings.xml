@@ -25,6 +25,10 @@
     <string name="mono_caption">// 내면 기록</string>
     <string name="mono_idle">…</string>
     <string name="mono_more">▼</string>
+    <string name="mono_prompt">눌러서 계속 ▼</string>
+    <string name="mono_log_title">0419 // 내면 기록</string>
+    <string name="mono_log_empty">아직 남은 기록이 없다.</string>
+    <string name="mono_log_cd">지난 독백 보기</string>
 
     <!-- 하단 시스템 바 (글리프는 픽셀 서체로 따로 찍는다) -->
     <string name="nav_back_glyph">‹</string>
@@ -42,7 +46,8 @@
     <string name="drawer_count">%1$02d ITEMS</string>
     <string name="drawer_sub_target_prefix">"검색 대상 "</string>
     <string name="drawer_sub_target_suffix">" — 단서를 누르면 바로 검색한다."</string>
-    <string name="drawer_sub_idle">검색 · InstaPixel · FaceBook95 안에서 열면 단서를 눌러 바로 검색할 수 있다.</string>
+    <string name="drawer_pick_prompt">어디서 검색할까? 앱을 고른 뒤 단서를 누른다.</string>
+    <string name="drawer_pick_ready">이제 단서를 누르면 이 앱에서 바로 검색한다.</string>
     <string name="drawer_empty_none">아직 쥔 단서가 없다. 문서 속 밑줄 단어를 눌러 모으자.</string>
     <string name="drawer_empty_filter">이 분류의 단서가 없다.</string>
     <string name="chip_type_tag">[%1$s]</string>
@@ -83,7 +88,6 @@
     <!-- 키패드 -->
     <string name="keypad_title">[LOCKED //] %1$s</string>
     <string name="keypad_hint">HINT // %1$s</string>
-    <string name="keypad_placeholder">_ _ _ _</string>
     <string name="keypad_delete">⌫</string>
     <string name="keypad_delete_cd">지우기</string>
     <string name="keypad_enter">↵</string>
@@ -99,7 +103,7 @@
     <!-- 챕터 카드 -->
     <string name="chapter_number">CHAPTER %1$02d</string>
     <string name="chapter_date">2026.11.03 (화) %1$s</string>
-    <string name="chapter_tap">TAP TO CONTINUE</string>
+    <string name="chapter_tap">화면을 눌러 계속</string>
 
     <!-- 홈 런처 -->
     <string name="home_date">2026.11.03 (화) · %1$s</string>
@@ -115,7 +119,7 @@
     <string name="search_tip_web">검색창을 누르거나 하단의 단서함을 열고 칩을 누르면 바로 검색된다. 문서를 읽는 중에도 단서함에서 바로 검색할 수 있다.</string>
     <string name="search_tip_insta">InstaPixel — 사람·계정 이름 칩으로 프로필을 찾는다.</string>
     <string name="search_tip_fb">FaceBook 95 — 사람·단체 이름 칩으로 프로필과 그룹을 찾는다. \'10년 전 오늘\'을 놓치지 말 것.</string>
-    <string name="search_none_title">No Results Found</string>
+    <string name="search_none_title">검색 결과 없음</string>
     <string name="search_none_body">\'%1$s\'에 대한 결과가 없습니다.</string>
     <string name="search_new">NEW</string>
 
@@ -171,7 +175,23 @@
     <string name="set_proxy_restored_none">(열람한 문서 없음)</string>
     <string name="set_proxy_restored_item">· %1$s</string>
     <string name="set_system_legend">시스템</string>
-    <string name="set_sound">"사운드: "</string>
+    <string name="set_sound_legend">사운드</string>
+    <string name="set_sound">전체 사운드</string>
+    <string name="set_vol_bgm">배경음</string>
+    <string name="set_vol_bgm_hint">챕터 분위기 음악</string>
+    <string name="set_vol_sfx">효과음</string>
+    <string name="set_vol_sfx_hint">메시지 · 잠금 · 사건</string>
+    <string name="set_vol_ui">버튼음</string>
+    <string name="set_vol_ui_hint">누를 때 딸깍</string>
+    <string name="set_vol_typing">타자음</string>
+    <string name="set_vol_typing_hint">독백이 찍히는 소리</string>
+    <string name="set_vol_down">-</string>
+    <string name="set_vol_up">+</string>
+    <string name="set_vol_mute">끔</string>
+    <string name="set_haptics">진동</string>
+    <string name="set_screen_legend">화면</string>
+    <string name="set_calm">화면 효과 줄이기</string>
+    <string name="set_calm_hint">번쩍임 · 흔들림 · 화면 찢김을 끈다</string>
     <string name="set_sound_on">켜짐</string>
     <string name="set_sound_off">꺼짐</string>
     <string name="set_reset">처음부터 다시</string>
@@ -187,4 +207,6 @@
     <string name="fin_subtitle">빌린 이름 (Stolen Life)</string>
     <string name="fin_stats">검색 %1$d회 · 교차검증 %2$d회 · 물리적 접촉 %3$d회\n경찰청으로 전송된 로그 %4$d건\n— 당신이 누른 모든 것이 증거가 되었다 —</string>
     <string name="fin_restart">처음부터</string>
+    <string name="fin_review">대화 다시 보기</string>
+    <string name="review_back">[ FIN으로 돌아가기 ]</string>
 </resources>

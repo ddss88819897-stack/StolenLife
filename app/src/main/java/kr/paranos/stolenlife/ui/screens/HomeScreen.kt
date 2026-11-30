@@ -132,7 +132,7 @@ private fun HomeIcon(
     onClick: () -> Unit,
 ) {
     val type = StolenTheme.type
-    Column(modifier.tap(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.tap(sound = false, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box {
             PixelImage(
                 PixelArt.icon(app),

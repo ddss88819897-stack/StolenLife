@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kr.paranos.stolenlife.ui.theme.TYPE_SCALE
 import kr.paranos.stolenlife.ui.theme.LineGreen
 import kr.paranos.stolenlife.ui.theme.Paper
 import kr.paranos.stolenlife.ui.theme.StolenTheme
@@ -52,9 +53,12 @@ import kr.paranos.stolenlife.ui.theme.WindowTone
  */
 
 /** 웹판 1em(폰 폭 기준 약 14px)을 sp / dp 로. CSS 의 em 값을 그대로 옮겨 적기 위한 단위. */
-private const val EM = 14f
+private const val EM = 14f * TYPE_SCALE
 
-fun ems(value: Float): TextUnit = (EM * value).sp
+/** 이보다 작은 글자는 만들지 않는다. 말머리 · 출처 줄도 읽을 수 있어야 한다. */
+private const val MIN_TEXT_SP = 10.5f
+
+fun ems(value: Float): TextUnit = maxOf(EM * value, MIN_TEXT_SP).sp
 
 fun emDp(value: Float): Dp = (EM * value).dp
 
@@ -119,11 +123,13 @@ fun Modifier.pressSurface(
     pressed: Color,
     enabled: Boolean = true,
     role: Role = Role.Button,
+    /** 자기만의 소리가 있는 버튼(키패드 숫자 등)은 false 로 공통 딸깍을 끈다. */
+    sound: Boolean = true,
     onClick: () -> Unit,
 ): Modifier {
     val source = remember { MutableInteractionSource() }
     val isPressed by source.collectIsPressedAsState()
-    val click = withPressSound(onClick)
+    val click = if (sound) withPressSound(onClick) else onClick
     return this
         .background(if (isPressed && enabled) pressed else normal)
         .clickable(source, indication = null, enabled = enabled, role = role, onClick = click)
@@ -131,9 +137,9 @@ fun Modifier.pressSurface(
 
 /** 눌림 색 없이 그냥 누를 수 있는 영역 */
 @Composable
-fun Modifier.tap(enabled: Boolean = true, onClick: () -> Unit): Modifier {
+fun Modifier.tap(enabled: Boolean = true, sound: Boolean = true, onClick: () -> Unit): Modifier {
     val source = remember { MutableInteractionSource() }
-    return this.clickable(source, indication = null, enabled = enabled, onClick = withPressSound(onClick))
+    return this.clickable(source, indication = null, enabled = enabled, onClick = if (sound) withPressSound(onClick) else onClick)
 }
 
 /**
@@ -242,8 +248,9 @@ fun blinkAlpha(periodMs: Int, low: Float = 0.25f): Float {
 
 /** 깜빡이는 한 줄 텍스트 */
 @Composable
-fun BlinkText(text: String, style: TextStyle, periodMs: Int, modifier: Modifier = Modifier) {
-    BasicText(text, style = style, modifier = modifier.alpha(blinkAlpha(periodMs)))
+fun BlinkText(text: String, style: TextStyle, periodMs: Int, modifier: Modifier = Modifier, low: Float? = null) {
+    val alpha = if (low != null) blinkAlpha(periodMs, low) else blinkAlpha(periodMs)
+    BasicText(text, style = style, modifier = modifier.alpha(alpha))
 }
 
 /** 텍스트 없는 사각 박스(점 · 커서 · 막대) */

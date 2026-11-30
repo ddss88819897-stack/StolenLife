@@ -939,7 +939,7 @@ object GameRepository {
         Reaction.FB_FISH to lines("매달 꼬박꼬박 들어오는 데. 그게 나였다. 정확히는 나를 가둔 값."),
         Reaction.FB_MEMORY to lines("끝까지 남은 식구. 나를 식구라고 불렀다.", "개밥 주듯 문틈으로 밥을 밀어 넣던 그 손이."),
         Reaction.FB_KANG_MEMORY to lines("어쩌면, 아니 분명히.", "이 말버릇… 왜 내 혀끝에서 맴도는 거지?"),
-        Reaction.SLANG to lines("폼이 미쳤다. 킹받는다.", "…20년이면 말도 이민을 가는구나."),
+        Reaction.SLANG to lines("'폼 미쳤다'? '킹받음'?", "…20년 사이에 말이 남의 나라 말이 됐다."),
         Reaction.POLICE to lines("시체. 월포항.", "그게 오늘 밤 나와 무슨 상관인지, 아직은 모른다."),
         Reaction.HARIN_2008 to lines("다시 시작이라. 이 여자는 정말 몰랐을까."),
         Reaction.HAESONG_GROUP to lines("조용한 0419호. 처음 몇 년은 소리를 질렀다. 그다음엔 따라 읽었다."),
@@ -950,7 +950,7 @@ object GameRepository {
             then = listOf("블랙커피. 왼손.", "서하린 일기 속 '돌아온 남자' 그대로다."),
             otherwise = listOf("블랙커피를 왼손으로 들고 있다.", "놈은 왼손잡이인가 보군."),
         ),
-        Reaction.DDUK to lines("마라로제. 이 단어만은 끝까지 모르는 채로 살고 싶다."),
+        Reaction.DDUK to lines("동명이인. 이 사람의 걱정은 전화 300통과 오늘의 메뉴뿐이다.", "…그 평범함이 부럽다."),
         Reaction.MASK to lines("프록시 손상. 이상하게도 이름만 매번 지워져 있다.", "Proxy 1998… 이 필터는 누구를 위해 돌아가고 있지?"),
     )
 
@@ -967,13 +967,22 @@ object GameRepository {
             "[알림] 당신의 지문이 저장되었습니다. 확인 >>",
         ),
         3 to listOf(
+            "[월포읍] 오늘 밤 백로도 등대 소등 — 해안 출입을 삼가 주십시오",
             "당신 전화기는 당신 편이 아닙니다.",
             "[경찰청] 피의자 위치 확인 협조 요청 — 무시하지 마십시오",
-            "오늘도 등대 불 끄고 갑니다.",
         ),
     )
 
     fun spamFor(chapter: Int): List<String> = spam.getValue(chapter.coerceIn(1, 3))
+
+    /**
+     * 다음에 띄울 스팸. 1·2장은 무작위 분위기용이고, 3장은 목록 순서대로 나와서
+     * 그럴듯한 안내문 → 너무 정확한 경고로 점점 좁혀 온다.
+     */
+    fun nextSpam(chapter: Int, used: Set<String>): String? {
+        val fresh = spamFor(chapter).filterNot { it in used }
+        return if (chapter >= 3) fresh.firstOrNull() else fresh.randomOrNull()
+    }
 
     // ═════════════════════════════════════════════════════════════════════════
     //  잠금 · 교차검증 쌍
@@ -1057,60 +1066,60 @@ object GameRepository {
     val beats: Map<StoryEvent, StoryBeat> = mapOf(
         StoryEvent.DocumentOpened(DocId.NOTICE) to StoryBeat(
             watson = listOf(
-                watson("해송. 2009년에 문 닫았다는 그 요양원이지."),
-                watson("근데 넌 어제까지 거기 있었어. 이상하지 않냐?"),
-                watson("원장 이름이 보이지? 그 영감부터 털어. FaceBook 95."),
+                watson("해송이면 2009년에 문 닫았다던 요양원인데"),
+                watson("너 어제까지 거기 있었잖아. 말이 안 되지"),
+                watson("공고문에 원장 이름 나와 있을 거야. FaceBook 95에서 그 사람부터 찾아봐"),
             ),
         ),
         StoryEvent.ProfileVisited(ProfileId.FB_OH) to StoryBeat(
             watson = listOf(
-                watson("그 영감, 요즘은 수산회사 사장 행세를 한다."),
-                watson("서류끼리 맞춰 봐. 문서 속 붉은 밑줄 문장을 누르면 [PIN] 대조 버퍼에 고정할 수 있다."),
+                watson("그 사람 지금은 수산회사 사장으로 살아"),
+                watson("서류 두 개를 맞대 봐. 붉은 밑줄 문장을 누르면 [PIN] 대조 버퍼에 고정돼"),
             ),
         ),
         StoryEvent.Deduced(Deduction.ASYLUM_RENAMED) to StoryBeat(
             grantChip = Chip.WOLPO_SUSAN,
             watson = listOf(
-                watson("간판만 바꿔 단 거다. 감금은 하루도 쉰 적 없어."),
-                watson("그 영감 구형 웹하드가 있지? 법인번호로 잠겨 있을 거다."),
-                watson("불 끄고 간다."),
+                watson("간판만 바꾼 거네. 넌 계속 같은 건물에 있었던 거고"),
+                watson("그 사람이 옛날부터 쓰던 웹하드가 있어. 아마 법인번호로 잠가 놨을 거야"),
+                watson("좀 이따 연락할게. 불 끄고 간다"),
             ),
             monologue = listOf("요양원은 문을 닫은 적이 없다. 이름만 바꿨을 뿐."),
         ),
         StoryEvent.DocumentOpened(DocId.SETTLEMENT) to StoryBeat(
             watson = listOf(
-                watson("무적문화재단. 강민우. 네 인생을 훔친 놈 이름이다.") {
-                    chip(Chip.MUJEOK_FOUNDATION); +". "; chip(Chip.KANG_MINWOO); +". 네 인생을 훔친 놈 이름이다."
+                watson("무적문화재단 이사장 강민우. 네 인생 가져간 사람이 걔야") {
+                    chip(Chip.MUJEOK_FOUNDATION); +" 이사장 "; chip(Chip.KANG_MINWOO); +". 네 인생 가져간 사람이 걔야"
                 },
-                watson("경찰 눈을 피해 내가 마련해 둔 안전가옥, 월포역 앞 파란여관 203호로 들어가라."),
+                watson("거기 오래 있으면 안 돼. 월포역 앞 파란여관 203호 잡아 놨으니까 그리로 가"),
                 MessageSpec(
-                    text = "환풍구 안에 조사 자료가 있다.",
+                    text = "방 환풍구 안에 자료 넣어 놨어",
                     action = MessageAction(Command.GO_CHAPTER_2, "[ 파란여관 203호로 이동 ]"),
                 ),
             ),
         ),
         StoryEvent.CoffeeDrunk to StoryBeat(
             watson = listOf(
-                watson("좋아. 어쩌면, 아니 분명히 오늘 밤은 길 거다."),
-                watson("환풍구. 박태성이라는 놈이 숨겨 둔 게 있다."),
+                watson("잘했어. 어쩌면, 아니 분명히 오늘 밤은 길어질 거야"),
+                watson("환풍구 한번 열어 봐. 박태성이란 사람이 뭘 숨겨 놨어"),
             ),
         ),
         StoryEvent.BinderFound to StoryBeat(
             watson = listOf(
-                watson("박태성이라는 회계쟁이가 모은 자료다. 페이지 하나도 빼놓지 말고 읽어."),
-                watson("금고95에 들어가면 놈의 비자금이 다 있어. 마스터키는 '첫 원고 등록일'."),
-                watson("강민우가 어디 출신인지부터 털어 봐. 웹에서."),
+                watson("박태성이 재단 회계 보면서 모아 둔 자료야. 귀찮아도 끝까지 다 읽어"),
+                watson("비자금은 금고95에 다 들어 있어. 마스터키는 '첫 원고 등록일'이고"),
+                watson("일단 강민우가 어디 출신인지부터 웹에서 찾아봐"),
             ),
         ),
         StoryEvent.DocumentOpened(DocId.PARAN_LH) to StoryBeat(
-            watson = listOf(watson("등대지기… 1998년의 너지."), watson("그 날짜, 잘 기억해 둬.")),
+            watson = listOf(watson("등대지기… 98년에 네가 쓰던 아이디잖아"), watson("그 날짜는 꼭 기억해 둬")),
         ),
         StoryEvent.DocumentOpened(DocId.DIARY) to StoryBeat(
-            watson = listOf(watson("그 여자 일기 믿지 마. 강민우 마누라야.")),
+            watson = listOf(watson("그 일기는 너무 믿지 마. 강민우 아내가 쓴 거야")),
         ),
         StoryEvent.Deduced(Deduction.BORROWED_HABITS) to StoryBeat(
             glitchAtLeast = 2,
-            watson = listOf(watson("…커피 취향 같은 건 우연이야."), watson("신경 꺼. 불 끄고 간다.")),
+            watson = listOf(watson("…커피 취향이야 겹칠 수도 있지"), watson("그런 건 신경 쓰지 마. 불 끄고 간다")),
             monologue = listOf("오른손. 설탕 두 스푼.", "왜 내 몸에 원수의 식습관이 배어 있지?"),
             checksChapter3 = true,
         ),
@@ -1122,17 +1131,21 @@ object GameRepository {
             ),
         ),
         StoryEvent.VaultKeyAccepted to StoryBeat(
-            watson = listOf(watson("토큰은 탁자 위에 있다. 네 손으로 직접 눌러.")),
+            watson = listOf(watson("토큰은 탁자 위에 있어. 그건 네가 직접 눌러야 돼")),
             monologue = listOf("하드웨어 OTP. 203호 탁자 위의 그 열쇠고리."),
         ),
         StoryEvent.DocumentOpened(DocId.VAULT_SUMMARY) to StoryBeat(
             glitchAtLeast = 1,
-            watson = listOf(watson("됐다. 그 자료면 놈은 끝이다."), watson("이제 거기서 가만히 있어.")),
+            watson = listOf(watson("됐다. 그 정도면 강민우는 끝났어"), watson("이제 거기서 움직이지 말고 기다려")),
             checksChapter3 = true,
         ),
         StoryEvent.Deduced(Deduction.NOT_DOYUN) to StoryBeat(
             glitchAtLeast = 3,
-            watson = listOf(watson("…거울은 보지 말라고 했지."), watson("필터는 건드리지 마. 네 머리가 못 버틴다.")),
+            watson = listOf(
+                watson("…거울 보지 말랬잖아"),
+                watson("필터는 건드리지 마. 그거 풀면 너 진짜 못 버텨"),
+                watson("나도 한 번 죽어 봐서 알아"),
+            ),
             monologue = listOf(
                 "선천적 왼손잡이. 좌측 귀 뒤 6cm 화상.",
                 "나는 오른손잡이다. 귀 뒤는 매끈하다.",
@@ -1156,17 +1169,18 @@ object GameRepository {
             monologue = listOf(
                 "문이 열려 있었다. 20년 만에.",
                 "손에 쥔 건 낡은 전화기 한 대. 처음 보는 운영체제, ParanOS 98.",
-                "목덜미의 환자복 라벨. '해송 0419'. 이름 대신 불리던 번호다.",
-                "나는 한도윤이다. 강민우에게 인생을 도둑맞은 남자.",
+                "목덜미의 환자복 라벨. '해송\u00A00419'. 이름 대신 불리던 번호다.",
+                "한도윤. 그게 내 이름이다. 20년 동안 매일 되뇌었다.",
+                "내 인생을 가져간 놈의 이름은 강민우.",
             ),
             monologueQueued = true,
             watson = listOf(
                 MessageSpec("ParanOS 98 보안 메신저 · Proxy 1998 경유 연결됨", Sender.SYSTEM),
-                watson("문은 내가 열었다."),
-                watson("이름은 묻지 마. WATSON이라고 불러."),
-                watson("그 전화기, 내가 손봐 둔 거다. 검색은 단서 칩으로만 해. 키보드 쓰면 추적당한다."),
-                watson("라벨부터 시작해. 해송 0419. 웹에서."),
-                watson("오늘은 여기까지. 불 끄고 간다."),
+                watson("문은 내가 열어 놨어"),
+                watson("내가 누군지는 나중에 얘기하자. 일단 WATSON이라고 불러"),
+                watson("그 전화기는 내가 미리 손봐 둔 거야. 검색은 단서 칩으로만 해. 키보드 치면 위치 잡혀"),
+                watson("옷 라벨부터 보자. 해송 0419, 웹에서 검색해 봐"),
+                watson("나는 이만 불 끄고 갈게"),
             ),
         ),
         2 to ChapterScript(
@@ -1176,7 +1190,7 @@ object GameRepository {
             landing = Landing.App(AppId.ROOM),
             monologue = listOf("장기 휴업 중인 여관. 열쇠는 문틀 위에 있었다.", "곰팡이 냄새. 그래도 감옥보다는 넓다."),
             monologueQueued = true,
-            watson = listOf(watson("도착했나. 목 좀 축여. 탁자에 믹스커피 있다.")),
+            watson = listOf(watson("도착했어? 탁자에 믹스커피 있으니까 한 잔 타 마셔")),
         ),
         3 to ChapterScript(
             card = ChapterCard(3, "거울 속의 타인", "파란여관 203호 — 포위망 완성"),
@@ -1189,9 +1203,9 @@ object GameRepository {
             monologue = NEWS_PARK_THOUGHTS,
             monologueQueued = false,
             watson = listOf(
-                watson("속보 봤냐. 놈이 포위됐다."),
-                watson("넌 거기 가만히 있어. 지금은 거기가 제일 안전해."),
-                watson("그리고 거울은 보지 마. 20년 만의 얼굴은 독이다."),
+                watson("속보 봤어? 강민우 이제 빠져나갈 데 없어"),
+                watson("넌 거기 그대로 있어. 지금은 거기가 제일 안전해"),
+                watson("아, 그리고 거울은 보지 마. 20년 만에 보면 충격이 클 거야"),
             ),
         ),
     )
@@ -1205,35 +1219,35 @@ object GameRepository {
         ),
         watson = listOf(
             watson("결국 열었네."),
-            watson("그럼 마지막 문도 열어 봐. 비밀번호는 네가 제일 잘 알 거다."),
+            watson("그럼 하나 남았어. 비밀번호는 네가 제일 잘 알 거야"),
             watson("@lighthouse_1998") { chip(Chip.LIGHTHOUSE_1998) },
         ),
     )
 
     val ending = EndingScript(
         revelation = listOf(
-            "전기충격이 내게 남의 기억을 심어준 게 아니었어…",
-            "스무 해 동안 어둠 속에서 내 귀에 흘러나오던 그 목소리, 등대 불길 속에서 울던 그 문장들은…",
-            "2005년에 내가 한도윤의 원고를 훔쳐서 라디오에서 읽었던 내 목소리였어.",
-            "내가 외웠던 거짓말이 내 진짜 기억을 다 집어삼킨 거다.",
+            "전기충격이 남의 기억을 심은 게 아니었다.",
+            "스무 해 동안 어둠 속에서 흘러나오던 목소리. 등대 불길 속에서 울던 문장들.",
+            "2005년, 한도윤의 원고를 훔쳐 라디오에서 읽던 — 내 목소리였다.",
+            "내가 외운 거짓말이 내 진짜 기억을 통째로 삼켰다.",
         ),
         flood = listOf(
-            watson("이제야 다 읽었네, 민우 형."),
-            watson("솔직히 말할게. 네 이름으로 살아온 20년, 단 하루도 지옥 같지 않은 날이 없었어."),
-            watson("네 아내는 매일 밤 내 귀 뒤 흉터를 보며 치를 떨었고, 박태성 그 인간은 내 치열과 필적이 가짜라는 걸 끝내 찾아냈지."),
-            watson("난 완벽하지 못해서 사흘 전 밤에 결국 내 손에 피까지 묻혔어."),
-            watson("어제 월포항에서 박태성 시신이 떠올랐고, 경찰이 '이사장 강민우'를 살인 및 184억 횡령 혐의로 포위해 오더군."),
-            watson("그래서 생각했지. 이 무거운 이름, 이제 진짜 주인한테 돌려주자고."),
-            watson("네가 지금 앉아 있는 파란여관 203호, 거기가 사흘 전에 내가 박태성을 죽인 방이야."),
-            watson("넌 오늘 밤 내 말을 믿고 환풍구에서 박태성의 감사 바인더를 꺼내 읽으면서 모든 페이지에 네 지문을 남겼고,"),
-            watson("아까 탁자 위 하드웨어 OTP 토큰을 눌러 비자금 서버 접속 기록까지 네 손으로 찍었어."),
-            watson("과학수사대가 들이닥쳐서 그 방의 지문과 커피잔 DNA, 그리고 네 오른쪽 아래 뽑힌 사랑니 자리를 국과수 원부랑 대조하면 누구 이름이 나올까?"),
-            watson("성형도 안 했고 주민등록 지문도 그대로인 진짜배기 '강민우(760419)', 바로 너야."),
+            watson("이제 다 읽었네, 민우 형"),
+            watson("솔직히 말할게. 형 이름으로 산 20년, 나도 하루도 편한 날이 없었어"),
+            watson("형수는 밤마다 내 귀 뒤 흉터만 봤고, 박태성은 내 치아랑 글씨가 형 것과 다르다는 걸 기어이 찾아냈어"),
+            watson("그래서 사흘 전 밤에, 내가 그 사람을 죽였어"),
+            watson("어제 월포항에서 시신이 나왔고, 경찰은 지금 '이사장 강민우'를 찾고 있어. 살인에, 횡령 184억"),
+            watson("그때 생각했어. 이 이름, 이제 원래 주인한테 돌려줘야겠다고"),
+            watson("형이 지금 앉아 있는 203호 있잖아. 사흘 전에 박태성이 죽은 방이 거기야"),
+            watson("형은 오늘 밤 환풍구에서 바인더를 꺼내서 한 장 한 장 다 넘겼지. 장마다 형 지문이 묻었어"),
+            watson("아까 탁자 위 OTP 토큰도 형 손으로 눌렀고. 비자금 서버에 접속 기록이 남았어"),
+            watson("이제 경찰이 그 방 지문이랑 커피잔 DNA, 오른쪽 아래 사랑니 뽑은 자리까지 국과수 기록이랑 맞춰 볼 거야. 누구 이름이 나올 것 같아?"),
+            watson("성형한 적 없고 지문도 주민등록 그대로인 진짜 '강민우(760419)'. 형이야"),
             MessageSpec(text = "", sender = Sender.POLICE_LOG),
             MessageSpec("[경찰청 중대범죄수사과] 피의자 강민우 은닉 하드웨어 OTP 활성화 및 서버 접속 감지", Sender.ALERT),
             MessageSpec("[발신지 특정] 전남 고흥군 월포읍 해안로 파란여관 203호 — 형사기동대 진입 완료", Sender.ALERT),
-            watson("경찰한테 가서 외쳐 봐. \"나는 강민우가 아니라 한도윤이다! 지난 20년간 감옥에 갇혀 있었다!\"라고."),
-            watson("20년 전의 내가 똑같이 외쳤을 때, 세상은 날 정신병자로 몰았고 내 동생 소윤이는 옥상에서 뛰어내렸어. 이제 네가 겪을 차례야."),
+            watson("경찰한테 말해 봐. \"나는 강민우가 아니라 한도윤이다, 20년 동안 갇혀 있었다\"고"),
+            watson("20년 전에 내가 똑같이 말했을 때는 아무도 안 믿었어. 다들 미친 사람 취급했고, 소윤이는 옥상에서 뛰어내렸어. 이번엔 형 차례야"),
             watson("오늘도 등대 불 끄고 갑니다."),
         ),
         lighthouseHeadline = "게시물 2 · 팔로워 0 · 팔로잉 1 (@0419)",
@@ -1249,7 +1263,7 @@ object GameRepository {
             "내 지문, 내 치아, 내 이름…",
             "세상의 모든 과학이 나를 범인으로 가리키고 있는데, 내 머릿속에는 내가 훔친 남자의 슬픔밖에 남아 있지 않다.",
             "어쩌면, 아니 분명히…",
-            "나는 스무 해 전에 이미 그 등대에서 불타 죽었어야 했다.",
+            "1998년, 그 등대에서 불탔어야 할 사람은 나였다.",
         ),
     )
 
@@ -1334,9 +1348,12 @@ object GameRepository {
         const val CONTACT_LIGHTHOUSE = "등대지기"
 
         fun chipAlreadyHeld(label: String) = "'$label'. 이미 쥔 단서다."
-        fun searchElsewhere(label: String) = "'$label'. 검색은 웹·InstaPixel·FaceBook 95에서 할 수 있다."
 
         const val PICKER_EMPTY = "아직 쥔 단서가 없다. 문서 속 밑줄 단어를 눌러 칩을 모으자."
+        val pinTip = listOf(
+            "붉은 밑줄 문장. 눌러 두면 [PIN]에 고정된다.",
+            "고정한 채로 다른 문서의 붉은 밑줄을 누르면, 두 문장을 맞대 볼 수 있다.",
+        )
         const val PIN_FIXED = "고정했다. 이제 이 문장과 이어지거나 어긋나는 문장을 다른 문서에서 찾자."
         val crossMismatch = listOf("두 문장은 서로 아무 말도 하지 않는다.", "억지로 이어 붙일 수는 없다. 증거는 증거끼리.")
         const val CROSS_REPEAT = "이미 대조한 문장이다."
@@ -1348,12 +1365,16 @@ object GameRepository {
         const val PARAN_ENTER = "파란누리. 1998년이 그대로 얼어 있다."
 
         val spamCalm = listOf("스팸. 20년이 지나도 이것만은 변하지 않았다.")
-        val spamSiege = listOf("…스팸이라기엔 너무 정확하다.")
+        /** 3장 스팸 반응. n번째 스팸에 n번째 줄(넘치면 마지막 줄). */
+        val spamSiege = listOf(
+            listOf("백로도 등대. 오늘 밤.", "…우연이겠지."),
+            listOf("…스팸이라기엔 너무 정확하다."),
+        )
 
         val noResults = listOf(
             "아무것도 없다. 세상은 생각보다 많은 걸 잊는다.",
-            "검색 결과 없음. 이 단어는 여기서 쓸모가 없다.",
-            "No Results Found. 다른 앱에서 찾아보자.",
+            "이 단어는 여기서 쓸모가 없다.",
+            "여기엔 없다. 다른 앱에서 찾아보자.",
         )
 
         const val DEMO_SKIPPED = "— 시연용 점프: 이전 대화 생략 —"

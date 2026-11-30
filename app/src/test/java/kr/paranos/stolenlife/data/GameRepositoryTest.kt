@@ -188,6 +188,28 @@ class GameRepositoryTest {
         assertEquals(2, repo.ending.flood.count { it.sender == Sender.ALERT })
         assertEquals(17, repo.ending.flood.size)
     }
+
+    @Test
+    fun hasPinsMatchesEveryPinnedDocument() {
+        repo.documents.values.forEach { doc ->
+            val expected = doc.body.allInlines().any { it is Inline.PinRef }
+            assertEquals("${doc.id}", expected, doc.body.hasPins())
+        }
+    }
+
+    @Test
+    fun chapter3SpamTightensInOrderAndSparesTheEndingLine() {
+        val ch3 = repo.spamFor(3)
+        val used = mutableSetOf<String>()
+        ch3.forEach { expected ->
+            val next = repo.nextSpam(3, used)
+            assertEquals(expected, next)
+            used += next!!
+        }
+        assertEquals(null, repo.nextSpam(3, used))
+        val lastWatson = repo.ending.flood.last().text
+        assertTrue("3장 스팸이 엔딩 마지막 대사를 미리 보여 줌", ch3.none { it == lastWatson })
+    }
 }
 
 /** 본문 트리의 인라인 조각을 마스킹 · 게시물 안쪽까지 전부 펼친다. */

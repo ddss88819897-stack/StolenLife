@@ -59,13 +59,14 @@ enum class Chip(val key: String, val type: ChipType, label: String? = null) {
 }
 
 /** 단서함 상단 분류 탭 `[ALL] [PER] [LOC] [NUM] [ORG] [ACC]` */
-enum class ChipFilter(private val type: ChipType?) {
-    ALL(null),
-    PER(ChipType.PERSON),
-    LOC(ChipType.PLACE),
-    NUM(ChipType.NUMBER),
-    ORG(ChipType.ORG),
-    ACC(ChipType.ACCOUNT),
+/** 단서함 분류 탭. 누르는 버튼이라 [label] 은 한국어로 쓴다(칩의 `[PER]` 말머리는 장식이라 그대로). */
+enum class ChipFilter(private val type: ChipType?, val label: String) {
+    ALL(null, "전체"),
+    PER(ChipType.PERSON, "인물"),
+    LOC(ChipType.PLACE, "장소"),
+    NUM(ChipType.NUMBER, "숫자"),
+    ORG(ChipType.ORG, "기관"),
+    ACC(ChipType.ACCOUNT, "계정"),
     ;
 
     fun accepts(chip: Chip): Boolean = type == null || chip.type == type
@@ -283,6 +284,22 @@ sealed interface Inline {
     @Serializable
     @SerialName("br")
     data object LineBreak : Inline
+}
+
+/** 본문에 붉은 밑줄 문장([Inline.PinRef])이 하나라도 있는가 */
+fun List<Block>.hasPins(): Boolean {
+    fun List<Inline>.pinned(): Boolean = any { it is Inline.PinRef || (it is Inline.Redacted && it.content.pinned()) }
+    return any { block ->
+        when (block) {
+            is Block.Paragraph -> block.content.pinned()
+            is Block.Table -> block.rows.any { it.value.pinned() }
+            is Block.Bullets -> block.items.any { it.pinned() }
+            is Block.Meta -> block.content.pinned()
+            is Block.Guestbook -> block.content.pinned()
+            is Block.Post -> block.content.pinned()
+            else -> false
+        }
+    }
 }
 
 /** 핀 문장 원문이나 교차검증 카드에 넣을 평문. 마스킹 구간은 원문 그대로 꺼낸다. */
@@ -638,6 +655,13 @@ data class GameState(
     val glitch: Int = 0,
     val proxyOff: Boolean = false,
     val sound: Boolean = true,
+    val audio: AudioSettings = AudioSettings(),
+    /** 화면 효과 줄이기: 번쩍임 · 흔들림 · 색수차 · 화면 찢김을 끈다. 새 게임에도 그대로 남는다. */
+    val calmScreen: Boolean = false,
+    /** 독백 바에 지나간 혼잣말. '내면 기록'을 누르면 다시 볼 수 있다(최근 [MONO_LOG_MAX]줄). */
+    val monoLog: List<String> = emptyList(),
+    /** [PIN] 사용법을 독백으로 한 번 알려 줬다(붉은 밑줄 문서를 처음 열 때). */
+    val pinTaught: Boolean = false,
     /** 23:12 로부터 흐른 분 */
     val minutes: Int = 0,
     val battery: Int = 31,
@@ -688,7 +712,14 @@ object GameTuning {
 
     /** 실제 20초마다 게임 시계 1분 */
     const val CLOCK_TICK_MS = 20_000L
-    const val SPAM_INTERVAL_MS = 52_000L
+    /** 스팸은 3분 30초에 한 번, 챕터마다 최대 2번. 같은 문구는 한 판에 두 번 나오지 않는다. */
+    const val SPAM_INTERVAL_MS = 210_000L
+    const val SPAM_PER_CHAPTER = 2
+
+    /** WATSON 은 주인공 독백이 끝날 때까지 '입력 중…' 으로 기다린다. 한 묶음당 최대 이만큼만. */
+    const val WATSON_WAIT_FOR_MONO_MS = 25_000L
+    const val WATSON_AFTER_MONO_MS = 450L
+    const val MONO_LOG_MAX = 60
     const val GLITCH_POLL_MS = 4_000L
     const val GLITCH_CHANCE_PER_LEVEL = 0.08f
     const val GLITCH_BURST_MS = 300L
@@ -707,21 +738,87 @@ object GameTuning {
     const val WATSON_PER_CHAR_MS = 26L
     const val WATSON_MAX_EXTRA_MS = 1_500L
 
-    /** 엔딩 메신저 폭주 */
-    const val FLOOD_BASE_MS = 700L
-    const val FLOOD_PER_CHAR_MS = 18L
-    const val FLOOD_MAX_EXTRA_MS = 1_400L
-    const val FLOOD_ALERT_MS = 1_100L
+    /**
+     * 엔딩 고백. 메시지 하나가 올라오면 읽을 시간만큼 기다렸다가 다음 것을 보낸다.
+     * 한국어 평균 읽기 속도(분당 약 500자 ≈ 글자당 120ms)보다 조금 빠르게 잡고,
+     * 독백 바를 누르면 기다리지 않고 바로 다음 메시지로 넘어간다.
+     */
+    const val FLOOD_FIRST_MS = 900L
+    const val FLOOD_READ_BASE_MS = 1_400L
+    const val FLOOD_READ_PER_CHAR_MS = 85L
+    const val FLOOD_READ_MAX_MS = 9_000L
+
+    /** 고백이 끝난 뒤 경찰이 들이닥치기 전, 플레이어가 누를 때까지 기다리는 최대 시간 */
+    const val ENDING_FINAL_WAIT_MS = 40_000L
     const val FLOOD_HAPTIC_INTERVAL_MS = 300L
 
     const val TOAST_MS = 4_200L
+    /** 토스트는 글이 길수록 오래 남는다(설명이 담긴 WATSON 메시지를 읽기 전에 사라지지 않게). */
+    const val TOAST_PER_CHAR_MS = 90L
+    const val TOAST_MAX_MS = 10_000L
     const val TOAST_MAX = 3
     const val FRESH_CHIP_MS = 4_000L
     const val CHAPTER3_DELAY_MS = 2_600L
     const val PROXY_HOLD_MS = 1_500L
-    const val KEYPAD_MAX_DIGITS = 12
     const val KEYPAD_HINT_AFTER_FAILS = 3
 
     const val ENDING_BATTERY = 4
     const val LOW_BATTERY = 10
+}
+
+
+/** 소리 종류. 설정에서 따로따로 크기를 조절한다. */
+enum class SoundChannel {
+    /** 배경음 */
+    BGM,
+
+    /** 메시지 도착 · 잠금 해제 · 사건 효과음 */
+    SFX,
+
+    /** 버튼 누르는 소리 */
+    UI,
+
+    /** 독백이 찍힐 때 나는 타자음 */
+    TYPING,
+}
+
+/**
+ * 소리 설정. 크기는 0(끔)~10 의 11단계이고, [DEFAULT_LEVEL] 이 기준 음량이다.
+ * 새 게임이나 챕터 점프를 해도 그대로 남는다.
+ */
+@Serializable
+data class AudioSettings(
+    val bgm: Int = DEFAULT_LEVEL,
+    val sfx: Int = DEFAULT_LEVEL,
+    val ui: Int = 5,
+    val typing: Int = 5,
+    val haptics: Boolean = true,
+) {
+    fun level(channel: SoundChannel): Int = when (channel) {
+        SoundChannel.BGM -> bgm
+        SoundChannel.SFX -> sfx
+        SoundChannel.UI -> ui
+        SoundChannel.TYPING -> typing
+    }
+
+    fun with(channel: SoundChannel, level: Int): AudioSettings {
+        val v = level.coerceIn(0, MAX_LEVEL)
+        return when (channel) {
+            SoundChannel.BGM -> copy(bgm = v)
+            SoundChannel.SFX -> copy(sfx = v)
+            SoundChannel.UI -> copy(ui = v)
+            SoundChannel.TYPING -> copy(typing = v)
+        }
+    }
+
+    /** 기준 음량 대비 배율. 7 → 1.0, 10 → 약 2.0, 0 → 무음. 귀에 고르게 들리도록 제곱 곡선. */
+    fun gain(channel: SoundChannel): Float {
+        val x = level(channel).toFloat() / DEFAULT_LEVEL
+        return x * x
+    }
+
+    companion object {
+        const val MAX_LEVEL = 10
+        const val DEFAULT_LEVEL = 7
+    }
 }

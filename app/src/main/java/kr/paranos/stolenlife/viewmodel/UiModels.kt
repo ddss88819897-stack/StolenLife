@@ -44,13 +44,18 @@ data class PhoneNav(val app: AppId? = null, val stack: List<AppView> = emptyList
 data class DrawerUi(
     val open: Boolean = false,
     val target: AppId? = null,
+    /** 검색 앱 밖(홈 · 문서 등)에서 열었다: 맨 위에 '어디서 검색할까' 앱 고르기 줄을 보여 준다. */
+    val choosing: Boolean = false,
+    /** 앱을 안 고르고 칩을 누를 때마다 1씩 오른다. 화면은 '어디서 검색할까' 줄을 붉게 흔든다(독백 바는 서랍에 가려서). */
+    val nudge: Int = 0,
     val filter: ChipFilter = ChipFilter.ALL,
     val dot: Boolean = false,
 )
 
 sealed interface ToastContent {
     /** `[MSG] WATSON 문은 내가 열었다.` */
-    data class Message(val contact: String, val text: String) : ToastContent
+    /** 같은 사람이 연달아 보낸 메시지는 토스트 한 장으로 묶고 [count] 를 올린다. */
+    data class Message(val contact: String, val text: String, val count: Int = 1) : ToastContent
 
     /** `[FILE] 단서 획득 오병철` */
     data class ChipAcquired(val chip: Chip) : ToastContent
@@ -92,6 +97,9 @@ sealed interface Overlay {
     ) : Overlay
 
     data object Otp : Overlay
+
+    /** 지난 독백 목록('0419 // 내면 기록'). 바깥을 누르면 닫힌다. */
+    data class MonologueLog(val lines: List<String>) : Overlay
     data object ResetConfirm : Overlay
 
     data class Fin(val searches: Int, val deductions: Int, val contacts: Int, val logs: Int) : Overlay
@@ -136,6 +144,10 @@ data class PhoneUi(
     val locked: Boolean = false,
     val fx: Fx = Fx(),
     val raid: RaidStage? = null,
+    /** 엔딩: 독백 바에 '눌러서 계속 ▼' 를 띄우고 플레이어의 탭을 기다리는 중 */
+    val prompt: Boolean = false,
+    /** FIN 에서 '대화 다시 보기' 로 엔딩 메신저를 다시 읽는 중 */
+    val reviewing: Boolean = false,
 )
 
 /** 독백 바. 26ms 마다 바뀌므로 PhoneUi 와 따로 흘린다. */

@@ -137,7 +137,21 @@ fun RichText(
     modifier: Modifier = Modifier,
     reveal: Float = 1f,
 ) {
-    val latest = rememberUpdatedState(actions)
+    val press = LocalPressSound.current
+    // 핀 · 가림막을 누르면 버튼과 같은 딸깍. 칩은 새로 얻으면 획득음, 이미 있으면 딸깍(ViewModel 이 고른다).
+    val latest = rememberUpdatedState(
+        object : InkActions by actions {
+            override fun onPin(pin: Inline.PinRef) {
+                press()
+                actions.onPin(pin)
+            }
+
+            override fun onRedaction() {
+                press()
+                actions.onRedaction()
+            }
+        },
+    )
     val uiFamily = StolenTheme.type.ui.fontFamily
     val rich = remember(parts, ink, palette, reveal, uiFamily) { build(parts, ink, palette, reveal, uiFamily, latest) }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }

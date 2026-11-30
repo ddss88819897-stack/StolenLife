@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import kr.paranos.stolenlife.R
 import kr.paranos.stolenlife.data.Align
@@ -57,6 +58,7 @@ import kr.paranos.stolenlife.data.DocStyle
 import kr.paranos.stolenlife.data.Document
 import kr.paranos.stolenlife.data.Inline
 import kr.paranos.stolenlife.data.Profile
+import kr.paranos.stolenlife.ui.theme.flowing
 import kr.paranos.stolenlife.ui.theme.AppTone
 import kr.paranos.stolenlife.ui.theme.Gold
 import kr.paranos.stolenlife.ui.theme.Ink
@@ -443,7 +445,7 @@ fun DocumentView(doc: Document, ink: InkState, intents: GameIntents, modifier: M
         Face.MONO -> type.ui.fontFamily
         Face.PIXEL -> type.terminal.fontFamily
     }
-    val body = TextStyle(fontFamily = family, fontSize = docSize, lineHeight = docSize * 1.72f, color = spec.ink)
+    val body = TextStyle(fontFamily = family, fontSize = docSize, lineHeight = docSize * 1.72f, color = spec.ink).flowing()
     val metaStyle = type.ui.copy(fontSize = docSize * 0.66f, lineHeight = docSize * 1.0f, letterSpacing = 0.02.em, color = spec.meta)
     val blockStyle = BlockStyle(
         body = body,
@@ -530,8 +532,8 @@ private fun DocHeader(doc: Document, spec: PaperSpec) {
     ) {
         Canvas(
             Modifier
-                .width(emDp(5.7f))
-                .height(emDp(1f)),
+                .width(emDp(4.2f))
+                .height(emDp(.85f)),
         ) {
             val total = bars.last().let { it.first + it.second + 1 }.toFloat()
             val unit = size.width / total
@@ -540,7 +542,8 @@ private fun DocHeader(doc: Document, spec: PaperSpec) {
         Spacer(Modifier.width(emDp(.6f)))
         BasicText(
             text = docNumber(doc.id.key),
-            style = type.ui.copy(fontSize = ems(.5f), letterSpacing = 0.14.em, color = if (spec.dark) VaultTone.Small else Ink2),
+            // 관리번호 · 도장은 장식이라 작게 둔다. 오른쪽 위 도장과 겹치지 않을 만큼만.
+            style = type.ui.copy(fontSize = 8.5.sp, letterSpacing = 0.1.em, color = if (spec.dark) VaultTone.Small else Ink2),
         )
     }
 }
@@ -580,7 +583,8 @@ private fun Stamp(text: String, onDark: Boolean, modifier: Modifier) {
     ) {
         BasicText(
             text = text,
-            style = StolenTheme.type.ui.copy(fontSize = ems(.5f), letterSpacing = 0.16.em, fontWeight = FontWeight.SemiBold, color = color),
+            // 도장은 장식이라 최소 글자 크기 규칙을 따르지 않는다(커지면 관리번호를 가린다).
+            style = StolenTheme.type.ui.copy(fontSize = 8.5.sp, letterSpacing = 0.12.em, fontWeight = FontWeight.Bold, color = color),
             maxLines = 1,
             overflow = TextOverflow.Clip,
         )
