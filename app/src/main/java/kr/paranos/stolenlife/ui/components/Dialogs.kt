@@ -1,5 +1,14 @@
 package kr.paranos.stolenlife.ui.components
 
+import kr.paranos.stolenlife.data.GameTuning
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -259,53 +268,133 @@ private fun KeypadButton(key: KeypadKey, style: TextStyle, modifier: Modifier, o
 
 // ── 교차검증 ─────────────────────────────────────────────────────────────────
 
+/*
+ * 교차검증 창이 열리는 박자. 추리가 '맞아떨어지는' 걸 눈으로 따라가게 한다.
+ *   0 A 증거가 왼쪽에서 → 1 B 증거가 오른쪽에서 → 2 '교차검증 성립' 도장(화면 번쩍임 · 효과음과 같은 박자)
+ *   → 3 결론이 한 글자씩 → 4 확인 버튼
+ * 창 크기는 처음부터 다 잡아 두고 투명도만 바꾼다(글이 찍히는 동안 창이 흔들리지 않게).
+ * 기다리기 싫으면 창을 누르면 바로 끝까지 넘어간다. '화면 효과 줄이기'에서는 처음부터 다 보인다.
+ */
+private const val CROSS_B_MS = 260L
+private const val CROSS_CONCLUSION_GAP_MS = 380L
+private const val CROSS_TYPE_MS = 24L
+private const val CROSS_DONE = 4
+private val Arrive = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
 @Composable
 private fun CrossCheckWindow(cross: Overlay.CrossCheck, intents: GameIntents) {
     val type = StolenTheme.type
+    val calm = LocalCalmScreen.current
+    val total = cross.conclusion.length
+    var beat by remember(cross.deduction) { mutableIntStateOf(if (calm) CROSS_DONE else -1) }
+    var typed by remember(cross.deduction) { mutableIntStateOf(if (calm) total else 0) }
+    LaunchedEffect(cross.deduction) {
+        if (beat >= CROSS_DONE) return@LaunchedEffect
+        beat = 0
+        delay(CROSS_B_MS)
+        if (beat < 1) beat = 1
+        delay(GameTuning.MATCH_STAMP_MS - CROSS_B_MS)
+        if (beat < 2) beat = 2
+        delay(CROSS_CONCLUSION_GAP_MS)
+        if (beat < 3) beat = 3
+        while (typed < total && beat < CROSS_DONE) {
+            typed++
+            delay(CROSS_TYPE_MS)
+        }
+        beat = CROSS_DONE
+    }
+    val cardA by animateFloatAsState(if (beat >= 0) 1f else 0f, tween(260, easing = Arrive), label = "crossA")
+    val cardB by animateFloatAsState(if (beat >= 1) 1f else 0f, tween(260, easing = Arrive), label = "crossB")
+    val stamp by animateFloatAsState(if (beat >= 2) 1f else 0f, tween(150, easing = Arrive), label = "crossStamp")
+    val verdict by animateFloatAsState(if (beat >= 3) 1f else 0f, tween(200), label = "crossVerdict")
+    val done by animateFloatAsState(if (beat >= CROSS_DONE) 1f else 0f, tween(200), label = "crossDone")
+    val skipSource = remember { MutableInteractionSource() }
+
     RetroWindow(
         title = stringResource(R.string.cross_title),
         titleBar = Blood,
         trailing = { BasicText(cross.clock, style = type.ui.copy(fontSize = ems(.72f), letterSpacing = 0.1.em, color = Paper)) },
     ) {
-        Column {
+        Column(
+            if (beat < CROSS_DONE) {
+                Modifier.clickable(skipSource, indication = null) {
+                    typed = total
+                    beat = CROSS_DONE
+                }
+            } else {
+                Modifier
+            },
+        ) {
+            // 도장: 크게 떠 있다가 제자리에 내려찍힌다.
             BasicText(
                 text = stringResource(R.string.cross_heading),
                 style = type.keypad.copy(fontSize = ems(1f), letterSpacing = 0.24.em, color = WindowTone.CrossHeading, textAlign = TextAlign.Center),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = emDp(.1f), bottom = emDp(.7f)),
+                    .padding(top = emDp(.1f), bottom = emDp(.7f))
+                    .graphicsLayer {
+                        alpha = stamp
+                        scaleX = 1f + (1f - stamp) * 0.55f
+                        scaleY = scaleX
+                    },
             )
-            EvidenceCard(stringResource(R.string.cross_side_a, cross.a.source), cross.a.text)
+            EvidenceCard(
+                stringResource(R.string.cross_side_a, cross.a.source),
+                cross.a.text,
+                Modifier.graphicsLayer {
+                    alpha = cardA
+                    translationX = (1f - cardA) * -22.dp.toPx()
+                },
+            )
             BasicText(
                 text = stringResource(R.string.cross_versus),
                 style = type.ui.copy(fontSize = ems(.66f), letterSpacing = 0.3.em, color = Gold, textAlign = TextAlign.Center),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = emDp(.3f)),
+                    .padding(vertical = emDp(.3f))
+                    .graphicsLayer { alpha = cardB },
             )
-            EvidenceCard(stringResource(R.string.cross_side_b, cross.bSource), cross.bText)
+            EvidenceCard(
+                stringResource(R.string.cross_side_b, cross.bSource),
+                cross.bText,
+                Modifier.graphicsLayer {
+                    alpha = cardB
+                    translationX = (1f - cardB) * 22.dp.toPx()
+                },
+            )
+            // 결론: 아직 안 찍힌 글자는 투명하게 자리를 지킨다.
             BasicText(
-                text = cross.conclusion,
+                text = buildAnnotatedString {
+                    append(cross.conclusion.take(typed))
+                    withStyle(SpanStyle(color = Color.Transparent)) { append(cross.conclusion.drop(typed)) }
+                },
                 style = type.ui.copy(fontSize = ems(.86f), lineHeight = ems(.86f * 1.6f), color = Gold),
                 modifier = Modifier
                     .padding(top = emDp(.7f))
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = verdict }
                     .background(WindowTone.CrossConclusion)
                     .border(1.dp, Gold)
                     .padding(horizontal = emDp(.75f), vertical = emDp(.7f)),
             )
-            Row(Modifier.fillMaxWidth().padding(top = emDp(.85f)), horizontalArrangement = Arrangement.End) {
-                RetroButton(stringResource(R.string.ok), intents::confirmCrossCheck)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = emDp(.85f))
+                    .graphicsLayer { alpha = done },
+                horizontalArrangement = Arrangement.End,
+            ) {
+                RetroButton(stringResource(R.string.ok), intents::confirmCrossCheck, enabled = beat >= CROSS_DONE)
             }
         }
     }
 }
 
 @Composable
-private fun EvidenceCard(label: String, text: String) {
+private fun EvidenceCard(label: String, text: String, modifier: Modifier = Modifier) {
     val type = StolenTheme.type
     Column(
-        Modifier
+        modifier
             .fillMaxWidth()
             .padding(vertical = emDp(.35f))
             .background(Paper)
@@ -336,7 +425,7 @@ private fun ChapterCardView(chapter: Overlay.Chapter) {
             modifier = Modifier.padding(top = emDp(.15f), bottom = emDp(.5f)),
         )
         BasicText(
-            text = card.place + "\n" + stringResource(R.string.chapter_date, chapter.clock),
+            text = card.place + "\n" + stringResource(R.string.chapter_date, gameDate(chapter.afterMidnight), chapter.clock),
             style = type.ui.copy(fontSize = ems(.74f), lineHeight = ems(.74f * 1.8f), color = Mute, textAlign = TextAlign.Center),
         )
         Spacer(Modifier.height(emDp(3f)))

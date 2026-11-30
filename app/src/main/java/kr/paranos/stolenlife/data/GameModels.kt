@@ -676,12 +676,21 @@ data class GameState(
 
     fun hasRead(doc: DocId): Boolean = doc in readDocs
 
+    /**
+     * 이야기는 하룻밤이다. 시계는 새벽 4시 30분에서 멈춘다 — 앱을 켜 둔 채 오래 두어도 낮이 되거나
+     * 하루를 돌아 다시 밤 11시가 되지 않는다(예전 저장 파일의 넘친 값도 여기서 눌러 읽는다).
+     */
+    private val nightMinutes: Int get() = minutes.coerceIn(0, GameTuning.NIGHT_MINUTES_MAX)
+
     /** 상태바 시계. 2026.11.03 23:12 에서 출발해 자정을 넘긴다. */
     val clock: String
         get() {
-            val total = (GameTuning.START_MINUTE_OF_DAY + minutes).mod(24 * 60)
+            val total = (GameTuning.START_MINUTE_OF_DAY + nightMinutes).mod(24 * 60)
             return "${(total / 60).twoDigits()}:${(total % 60).twoDigits()}"
         }
+
+    /** 자정을 넘겼는가. 넘겼으면 날짜를 11월 4일(수)로 찍는다. */
+    val afterMidnight: Boolean get() = GameTuning.START_MINUTE_OF_DAY + nightMinutes >= 24 * 60
 
     fun meets(cond: Cond): Boolean = when (cond) {
         Cond.ProxyOff -> proxyOff
@@ -709,6 +718,8 @@ private fun Int.twoDigits(): String = toString().padStart(2, '0')
 /** 연출 타이밍과 확률. 숫자는 웹판에서 실제로 손으로 맞춘 값이다. */
 object GameTuning {
     const val START_MINUTE_OF_DAY = 23 * 60 + 12
+    /** 시계가 멈추는 시각(04:30)까지 흐를 수 있는 분. 23:12 → 자정 48분 + 4시간 30분. */
+    const val NIGHT_MINUTES_MAX = (24 * 60 - START_MINUTE_OF_DAY) + (4 * 60 + 30)
 
     /** 실제 20초마다 게임 시계 1분 */
     const val CLOCK_TICK_MS = 20_000L
@@ -752,11 +763,16 @@ object GameTuning {
     const val ENDING_FINAL_WAIT_MS = 40_000L
     const val FLOOD_HAPTIC_INTERVAL_MS = 300L
 
+    /** 번쩍임은 신호를 받고 이만큼 뒤에 켜진다(Modifier.screenFlash). */
+    const val FLASH_LEAD_MS = 225L
+    /** 교차검증 창이 뜨고 '성립' 도장이 찍히기까지. 번쩍임과 효과음이 이 박자에 맞춰 나온다. */
+    const val MATCH_STAMP_MS = 620L
+
     const val TOAST_MS = 4_200L
     /** 토스트는 글이 길수록 오래 남는다(설명이 담긴 WATSON 메시지를 읽기 전에 사라지지 않게). */
     const val TOAST_PER_CHAR_MS = 90L
     const val TOAST_MAX_MS = 10_000L
-    const val TOAST_MAX = 3
+    const val TOAST_MAX = 2
     const val FRESH_CHIP_MS = 4_000L
     const val CHAPTER3_DELAY_MS = 2_600L
     const val PROXY_HOLD_MS = 1_500L

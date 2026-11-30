@@ -1,5 +1,11 @@
 package kr.paranos.stolenlife.ui.screens
 
+import kr.paranos.stolenlife.ui.components.LocalCalmScreen
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Size
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -104,12 +110,13 @@ fun BootScreen(boot: BootInfo, onNew: () -> Unit, onContinue: () -> Unit, modifi
  * 경찰 진입. 상태바 + 화면 영역을 검게 덮고(독백 바와 하단 바는 남긴다), 손전등 빛이 방을 훑는다.
  *  BANG      쾅—!
  *  SHOUT     "경찰이다! 강민우, 움직이지 마!"
- *  AFTERMATH 손전등이 잦아들고, 떨어진 화면 위로 수갑 채워지는 손 그림자.
+ *  AFTERMATH 손전등이 잦아들고, 떨어진 화면 위로 수갑 채워지는 손 그림자([CuffScene]).
  * 손전등은 그라데이션 대신 세 겹의 계단식 원으로 그린다.
  */
 @Composable
 fun RaidOverlay(stage: RaidStage, modifier: Modifier = Modifier) {
     val type = StolenTheme.type
+    val calm = LocalCalmScreen.current
     val ending = GameRepository.ending
     val sweep = rememberInfiniteTransition(label = "torch")
     val t by sweep.animateFloat(
@@ -140,16 +147,7 @@ fun RaidOverlay(stage: RaidStage, modifier: Modifier = Modifier) {
             drawCircle(AlertTone.Torch.copy(alpha = 0.32f), box * 0.12f, center)
             drawCircle(AlertTone.Torch.copy(alpha = 0.7f), box * 0.05f, center)
         }
-        if (stage == RaidStage.AFTERMATH) {
-            Box(
-                Modifier
-                    .offset(x = w * 0.22f, y = h * 0.18f + h * 0.64f * 0.3f)
-                    .size(w * 0.56f, h * 0.64f)
-                    .graphicsLayer { rotationZ = -24f; alpha = 0.8f }
-                    .background(AlertTone.RaidDrop)
-                    .border(1.dp, AlertTone.RaidDropRule),
-            )
-        }
+        if (stage == RaidStage.AFTERMATH) CuffScene(calm)
         if (stage != RaidStage.AFTERMATH) {
             ChromaText(
                 text = ending.raidBang,
@@ -160,15 +158,134 @@ fun RaidOverlay(stage: RaidStage, modifier: Modifier = Modifier) {
                     .offset(y = h * 0.28f),
             )
         }
-        if (stage != RaidStage.BANG) {
+        if (stage == RaidStage.SHOUT) {
             BasicText(
-                text = if (stage == RaidStage.SHOUT) ending.raidShout else ending.raidAftermath,
+                text = ending.raidShout,
                 style = type.ui.copy(fontSize = ems(1f), lineHeight = ems(1.7f), color = AlertTone.RaidShout, textAlign = TextAlign.Center),
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset(y = h * 0.52f)
                     .padding(horizontal = emDp(1.2f)),
             )
+        }
+        if (stage == RaidStage.AFTERMATH) {
+            // 그림이 먼저 말하고, 지문은 수갑이 닫힌 뒤에 작게 따라온다.
+            val caption = remember { Animatable(if (calm) 1f else 0f) }
+            LaunchedEffect(Unit) {
+                if (calm) return@LaunchedEffect
+                delay(CUFF_CAPTION_MS)
+                caption.animateTo(1f, tween(500))
+            }
+            BasicText(
+                text = ending.raidAftermath,
+                style = type.ui.copy(fontSize = ems(.8f), lineHeight = ems(1.35f), color = AlertTone.RaidShout, textAlign = TextAlign.Center),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .offset(y = h * 0.13f)
+                    .padding(horizontal = emDp(1.6f))
+                    .alpha(caption.value * 0.78f),
+            )
+        }
+    }
+}
+
+// ── 수갑 장면 ────────────────────────────────────────────────────────────────
+//
+// 바닥에 떨어진 폰은 아직 켜져 있다. 그 불빛 위로 오른손 그림자가 오른쪽에서 들어오고, 손목에 수갑이 닫힌다.
+// 손은 칸 단위 사각형으로만 그린다(이 세계의 그림은 전부 도트다). 한 칸 = 화면 폭의 3%.
+
+/** 손 그림자: (x, y, 폭, 높이) 칸. 손가락 넷 · 엄지 · 손바닥 · 화면 밖으로 이어지는 팔목. */
+private val HAND = listOf(
+    floatArrayOf(2f, 3f, 8f, 2f),   // 검지
+    floatArrayOf(1f, 6f, 9f, 2f),   // 중지
+    floatArrayOf(2f, 9f, 8f, 2f),   // 약지
+    floatArrayOf(4f, 12f, 6f, 2f),  // 새끼
+    floatArrayOf(11f, 0f, 4f, 4f),  // 엄지
+    floatArrayOf(9f, 3f, 9f, 11f),  // 손바닥
+    floatArrayOf(18f, 5f, 14f, 7f), // 팔목
+)
+private const val HAND_ROWS = 14f
+private const val CUFF_X = 19.6f
+private const val CUFF_WIDTH = 3.2f
+private const val CUFF_TOP = 4.1f
+private const val CUFF_BOTTOM = 12.9f
+private const val CUFF_OPEN = 3.6f
+
+private const val CUFF_HAND_MS = 320L
+private const val CUFF_JAWS_MS = 300L
+private const val CUFF_SNAP_MS = 320L
+private const val CUFF_CAPTION_MS = 2_300L
+
+private val PhoneLit = Color(0xFF3F5448)
+private val PhoneBubble = Color(0xFF2C3B33)
+private val HandShadow = Color(0xF0000000)
+private val CuffMetal = Color(0xFFB9B4A2)
+private val HandEase = androidx.compose.animation.core.CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+
+@Composable
+private fun CuffScene(calm: Boolean) {
+    val hand = remember { Animatable(if (calm) 1f else 0f) }  // 손이 들어온 정도
+    val jaws = remember { Animatable(if (calm) 1f else 0f) }  // 수갑이 닫힌 정도
+    val cuff = remember { Animatable(if (calm) 1f else 0f) }  // 수갑이 보이는 정도
+    val glint = remember { Animatable(0f) }                   // 닫히는 순간의 금속 반짝임
+    LaunchedEffect(Unit) {
+        if (calm) return@LaunchedEffect
+        delay(CUFF_HAND_MS)
+        hand.animateTo(1f, tween(560, easing = HandEase))
+        delay(CUFF_JAWS_MS)
+        cuff.animateTo(1f, tween(120))
+        delay(CUFF_SNAP_MS)
+        jaws.animateTo(1f, tween(110, easing = FastOutLinearInEasing))
+        glint.snapTo(1f)
+        glint.animateTo(0f, tween(450))
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val u = w * 0.03f
+
+        // 떨어진 폰: 기울어진 채 아직 켜져 있다. 말풍선 몇 줄이 방금까지 보던 메신저를 떠올리게 한다.
+        val phone = Size(w * 0.56f, h * 0.64f)
+        val corner = Offset(w * 0.22f, h * 0.372f)
+        rotate(-24f, pivot = Offset(corner.x + phone.width / 2, corner.y + phone.height / 2)) {
+            drawRect(PhoneLit, corner, phone)
+            listOf(0.10f to 0.62f, 0.19f to 0.74f, 0.30f to 0.50f, 0.39f to 0.68f).forEach { (y, width) ->
+                drawRect(PhoneBubble, Offset(corner.x + phone.width * 0.07f, corner.y + phone.height * y), Size(phone.width * width, phone.height * 0.06f))
+            }
+            drawRect(AlertTone.RaidDropRule, corner, phone, style = Stroke(1.dp.toPx()))
+        }
+
+        // 손 그림자: 옅은 겹을 반 칸 어긋나게 먼저 깔고(반그림자) 그 위에 짙은 겹.
+        val left = w * 0.16f + (1f - hand.value) * w
+        val top = h * 0.50f - HAND_ROWS / 2f * u
+        listOf(0.5f to HandShadow.copy(alpha = 0.38f), 0f to HandShadow).forEach { (shift, color) ->
+            HAND.forEach { (x, y, cw, ch) ->
+                drawRect(color, Offset(left + (x + shift) * u, top + (y + shift) * u), Size(cw * u, ch * u))
+            }
+        }
+
+        // 수갑: 손목을 가로지르는 띠가 위아래에서 맞물린다. 닫히는 순간 잠깐 밝아진다.
+        if (cuff.value > 0f) {
+            val gap = (1f - jaws.value) * CUFF_OPEN * u
+            val middle = (CUFF_TOP + CUFF_BOTTOM) / 2f
+            val metal = androidx.compose.ui.graphics.lerp(CuffMetal, Color.White, glint.value).copy(alpha = cuff.value)
+            val x = left + CUFF_X * u
+            drawRect(metal, Offset(x, top + CUFF_TOP * u - gap), Size(CUFF_WIDTH * u, (middle - CUFF_TOP) * u))
+            drawRect(metal, Offset(x, top + middle * u + gap), Size(CUFF_WIDTH * u, (CUFF_BOTTOM - middle) * u))
+            if (jaws.value >= 1f) {
+                // 맞물린 자리의 이음매와 열쇠 구멍
+                drawRect(HandShadow, Offset(x, top + middle * u - 1.dp.toPx()), Size(CUFF_WIDTH * u, 2.dp.toPx()))
+                drawRect(HandShadow, Offset(x + CUFF_WIDTH * u * 0.36f, top + (middle + 1.2f) * u), Size(CUFF_WIDTH * u * 0.28f, u * 0.9f))
+            }
+            // 사슬: 화면 아래로 이어지는 고리 다섯 개
+            repeat(5) { link ->
+                drawRect(
+                    metal,
+                    Offset(x + (CUFF_WIDTH * 0.25f + link * 1.25f) * u, top + (CUFF_BOTTOM + 0.5f + link * 1.5f) * u + gap),
+                    Size(u * 1.1f, u * 1.1f),
+                    style = Stroke(u * 0.3f),
+                )
+            }
         }
     }
 }

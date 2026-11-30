@@ -156,6 +156,16 @@ class GameRepositoryTest {
     }
 
     @Test
+    fun dateTurnsAtMidnightAndTheClockStopsBeforeDawn() {
+        assertEquals(false, GameState(minutes = 47).afterMidnight)
+        assertEquals(true, GameState(minutes = 48).afterMidnight)
+        // 앱을 켜 둔 채 하루가 지나도 시계는 새벽 4시 30분에서 멈춘다.
+        assertEquals("04:30", GameState(minutes = 24 * 60).clock)
+        assertEquals("04:30", GameState(minutes = 5_000).clock)
+        assertEquals(true, GameState(minutes = 5_000).afterMidnight)
+    }
+
+    @Test
     fun demoJumpsLandWhereTheWebBuildDid() {
         val ch2 = repo.demoState(DemoJump.CHAPTER_2)
         assertEquals(1, ch2.chapter)

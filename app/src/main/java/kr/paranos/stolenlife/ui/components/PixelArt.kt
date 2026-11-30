@@ -1,5 +1,6 @@
 package kr.paranos.stolenlife.ui.components
 
+import androidx.compose.ui.geometry.Rect
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
@@ -108,7 +109,37 @@ object PixelArt {
     private const val TEARS = 3           // 옆으로 밀린 가로 띠(전송 오류) 개수
     private const val MOTTLE_CELL = 22    // 얼룩 한 칸 크기(px, 2배 해상도 기준)
 
+    /** 사진 속 얼굴 스프라이트(16×16칸)의 자리. 밑그림과 엔딩의 얼굴 대조 화면이 같은 값을 쓴다. */
+    private class FacePose(val cx: Float, val cy: Float, private val divisor: Int, private val minScale: Int) {
+        fun scale(height: Float): Float = max(minScale, (height / divisor).roundToInt()).toFloat()
+    }
+
+    private val RADIO_FACE = FacePose(.4f, .46f, 28, 2)
+    private val CCTV_FACE = FacePose(.5f, .42f, 34, 1)
+    private const val FACE_CELLS = 16
+    private const val FACE_CROP_MARGIN = 1.35f
+
+    /**
+     * 얼굴 둘레만 잘라 낼 영역(사진 크기에 대한 0~1 비율). 얼굴 크기에 맞춰 같은 비율로 잘라서,
+     * 두 사진을 같은 틀에 겹치면 눈 · 코 · 입이 같은 자리에 온다. 얼굴 대조에 쓰는 두 장만 값이 있다.
+     */
+    fun faceCrop(picture: Picture): Rect? {
+        val pose = when (picture) {
+            Picture.RADIO -> RADIO_FACE
+            Picture.CCTV -> CCTV_FACE
+            else -> return null
+        }
+        val side = FACE_CELLS * pose.scale(picture.height.toFloat()) * FACE_CROP_MARGIN
+        val w = side / picture.width
+        val h = side / picture.height
+        return Rect(pose.cx - w / 2, pose.cy - h / 2, pose.cx + w / 2, pose.cy + h / 2)
+    }
+
+    /** 엔딩에서 얼굴을 맞대 보는 두 장은 얼굴이 읽혀야 해서 잡음을 덜 얹는다(나머지 사진은 1). */
+    private fun roughness(picture: Picture): Float = if (faceCrop(picture) != null) 0.4f else 1f
+
     private fun grainy(picture: Picture, paint: (Sketch) -> Unit): ImageBitmap {
+        val rough = roughness(picture)
         val baseW = picture.width
         val baseH = picture.height
         val width = baseW * PHOTO_SCALE
@@ -125,10 +156,10 @@ object PixelArt {
 
         val rnd = Random(0x0419 + picture.ordinal * 7919)
         val coarse = FloatArray(baseW * baseH) { gauss(rnd) }
-        val bands = FloatArray(height) { gauss(rnd) * BANDING }
+        val bands = FloatArray(height) { gauss(rnd) * BANDING * rough }
         val mottle = mottle(width, height, rnd)
-        val scuffs = scuffs(width, height, rnd)
-        val tears = tears(height, rnd)
+        val scuffs = scuffs(width, height, rnd, rough)
+        val tears = if (rough < 1f) IntArray(height) else tears(height, rnd)
         val ink = picture.ink.toInt()
         val ground = picture.ground.toInt()
         val (ir, ig, ib) = Triple((ink shr 16) and 0xFF, (ink shr 8) and 0xFF, ink and 0xFF)
@@ -145,11 +176,11 @@ object PixelArt {
                 l += mottle[i] * MOTTLE
                 // 필름 입자는 중간 톤에서 가장 거칠고 아주 밝거나 어두운 곳에서는 잦아든다.
                 val grain = (1 - GRAIN_COARSE) * gauss(rnd) + GRAIN_COARSE * coarse[(y / PHOTO_SCALE) * baseW + x / PHOTO_SCALE]
-                l += grain * GRAIN * (.6f + 1.6f * l * (1 - l)) + bands[y] + scuffs[i]
+                l += grain * GRAIN * rough * (.6f + 1.6f * l * (1 - l)) + bands[y] + scuffs[i]
                 l = l.coerceIn(0f, 1f)
-                val r = gr + (ir - gr) * l + (rnd.nextFloat() - .5f) * CHROMA * 255
+                val r = gr + (ir - gr) * l + (rnd.nextFloat() - .5f) * CHROMA * rough * 255
                 val g = gg + (ig - gg) * l
-                val b = gb + (ib - gb) * l + (rnd.nextFloat() - .5f) * CHROMA * 255
+                val b = gb + (ib - gb) * l + (rnd.nextFloat() - .5f) * CHROMA * rough * 255
                 pixels[i] = android.graphics.Color.rgb(
                     r.roundToInt().coerceIn(0, 255),
                     g.roundToInt().coerceIn(0, 255),
@@ -190,8 +221,9 @@ object PixelArt {
     }
 
     /** 먼지 · 반점 · 세로 긁힘을 밝기 차이로 미리 찍어 둔다(대부분 밝은 티, 가끔 검은 점). */
-    private fun scuffs(width: Int, height: Int, rnd: Random): FloatArray {
+    private fun scuffs(width: Int, height: Int, rnd: Random, rough: Float): FloatArray {
         val out = FloatArray(width * height)
+        if (rough < 1f) return out
         repeat((width * height * DUST_PER_PX).toInt()) {
             val size = 1 + rnd.nextInt(3)
             val cx = rnd.nextInt(width - size)
@@ -470,7 +502,7 @@ object PixelArt {
         fill(gray(18)); full()
         fill(gray(240)); rect(w * .66f, h * .07f, w * .26f, h * .12f)
         fill(gray(20)); rect(w * .69f, h * .1f, w * .2f, h * .06f)
-        face(w * .4f, h * .46f, max(2, (h / 28).roundToInt()).toFloat())
+        face(w * RADIO_FACE.cx, h * RADIO_FACE.cy, RADIO_FACE.scale(h))
         stroke(gray(160), max(2f, h / 40)); arc(w * .4f, h * .44f, h * .25f, PI * 1.08, PI * 1.92)
         fill(gray(130)); rect(w * .66f, h * .45f, w * .12f, h * .12f); rect(w * .71f, h * .57f, w * .02f, h * .43f)
         fill(gray(255)); rect(w * .43f, h * .5f, max(1f, h / 60), h * .08f)
@@ -483,7 +515,7 @@ object PixelArt {
         }
         fill(gray(80)); rect(0f, h * .78f, w, h * .22f)
         fill(gray(150)); rect(w * .38f, h * .55f, w * .24f, h * .3f); rect(w * .3f, h * .3f, w * .08f, h * .3f); rect(w * .62f, h * .3f, w * .08f, h * .3f)
-        face(w * .5f, h * .42f, max(1, (h / 34).roundToInt()).toFloat())
+        face(w * CCTV_FACE.cx, h * CCTV_FACE.cy, CCTV_FACE.scale(h))
         fill(gray(255)); text("CAM03 0419", 3f, h / 9 + 2, max(6f, h / 10), Typeface.MONOSPACE)
     }
 

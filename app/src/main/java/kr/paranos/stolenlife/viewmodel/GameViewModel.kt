@@ -169,7 +169,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         if (s.started) pendingSave.value = s
     }
 
-    private fun tick(minutes: Int = 1) = edit { copy(minutes = this.minutes + minutes) }
+    private fun tick(minutes: Int = 1) = edit { copy(minutes = (this.minutes + minutes).coerceAtMost(GameTuning.NIGHT_MINUTES_MAX)) }
 
     private fun logit(kind: LogKind, text: String) = edit { copy(log = log + LogEntry(clock, kind, text)) }
 
@@ -612,6 +612,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         if (s.chips.isEmpty()) say(Narration.PICKER_EMPTY) else openDrawer(_ui.value.nav.app)
     }
 
+    /** 밀거나 ✕ 로 닫기: 알림의 동작(메신저 열기 등)은 하지 않는다. */
+    override fun dismissToast(toast: Toast) = ui { copy(toasts = toasts.filterNot { it.id == toast.id }) }
+
     override fun tapToast(toast: Toast) {
         ui { copy(toasts = toasts.filterNot { it.id == toast.id }) }
         if (blocked) return
@@ -701,9 +704,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         logit(LogKind.DEDUCTION, pair.conclusion)
         beacon(red = true)
         save()
-        ui { copy(fx = fx.copy(flash = fx.flash + 1)) }
-        sfx(Sfx.MATCH)
         ui { copy(overlay = Overlay.CrossCheck(held, tapped.text, source, pair.conclusion, s.clock, pair.deduction)) }
+        // 창은 A 증거 → B 증거 → '성립' 도장 순으로 열린다. 번쩍임과 효과음은 도장이 찍히는 순간에 맞춘다.
+        // (화면 효과 줄이기에서는 창이 한 번에 뜨므로 기다리지 않는다.)
+        viewModelScope.launch {
+            if (!s.calmScreen) delay(GameTuning.MATCH_STAMP_MS - GameTuning.FLASH_LEAD_MS)
+            ui { copy(fx = fx.copy(flash = fx.flash + 1)) }
+            if (!s.calmScreen) delay(GameTuning.FLASH_LEAD_MS)
+            sfx(Sfx.MATCH)
+        }
     }
 
     override fun confirmCrossCheck() {
@@ -928,7 +937,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         sfx(Sfx.CHAPTER)
         val gate = CompletableDeferred<Unit>()
         chapterGate = gate
-        ui { copy(overlay = Overlay.Chapter(script.card, s.clock), drawer = drawer.copy(open = false), pinMenu = null) }
+        ui { copy(overlay = Overlay.Chapter(script.card, s.clock, s.afterMidnight), drawer = drawer.copy(open = false), pinMenu = null) }
         gate.await()
     }
 

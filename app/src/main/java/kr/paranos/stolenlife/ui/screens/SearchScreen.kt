@@ -1,5 +1,28 @@
 package kr.paranos.stolenlife.ui.screens
 
+import kr.paranos.stolenlife.ui.components.LocalCalmScreen
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
@@ -196,12 +219,27 @@ private fun NoResults(label: String) {
 fun LighthouseOpenView() {
     val type = StolenTheme.type
     val ending = GameRepository.ending
+    val calm = LocalCalmScreen.current
+    // 0 라디오 부스 사진 · 1 CCTV 사진 · 2 얼굴 대조 · 3 '같은 얼굴'
+    // 깨달음 독백 네 줄이 흐르는 동안 차례로 열린다. 교차검증 창과 같은 순서(A → B → 대조 → 결론)다.
+    var beat by remember { mutableIntStateOf(if (calm) REVEAL_DONE else 0) }
+    LaunchedEffect(Unit) {
+        if (beat >= REVEAL_DONE) return@LaunchedEffect
+        delay(REVEAL_SECOND_MS)
+        beat = 1
+        delay(REVEAL_MATCH_MS)
+        beat = 2
+        delay(REVEAL_VERDICT_MS)
+        beat = REVEAL_DONE
+    }
+    val verdict by animateFloatAsState(if (beat >= REVEAL_DONE) 1f else 0f, tween(300), label = "sameFace")
     Column(Modifier.fillMaxWidth()) {
         ProfileHeader("@lighthouse_1998", ending.lighthouseHeadline, PixelArt.picture(Picture.LIGHT))
         Row(Modifier.fillMaxWidth()) {
             ending.lighthouseFigures.forEachIndexed { index, (picture, caption) ->
                 if (index > 0) Spacer(Modifier.width(emDp(.55f)))
-                Column(Modifier.weight(1f)) {
+                val shown by animateFloatAsState(if (beat >= index) 1f else 0f, tween(520), label = "figure")
+                Column(Modifier.weight(1f).graphicsLayer { alpha = shown }) {
                     PixelImage(
                         PixelArt.picture(picture),
                         Modifier
@@ -216,13 +254,89 @@ fun LighthouseOpenView() {
                 }
             }
         }
+        FaceMatch(
+            pictures = ending.lighthouseFigures.map { it.first },
+            visible = beat >= 2,
+            calm = calm,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = emDp(.9f)),
+        )
         BlinkText(
             text = ending.sameFace,
             style = type.docTitle.copy(fontSize = ems(1.25f), lineHeight = ems(1.6f), letterSpacing = 0.32.em, color = AlertTone.Text, textAlign = TextAlign.Center),
             periodMs = 1300,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = emDp(1.1f)),
+                .padding(vertical = emDp(.8f))
+                .graphicsLayer { alpha = verdict },
         )
+    }
+}
+
+private const val REVEAL_SECOND_MS = 1_700L
+private const val REVEAL_MATCH_MS = 2_300L
+private const val REVEAL_VERDICT_MS = 4_200L
+private const val REVEAL_DONE = 3
+
+/**
+ * 얼굴 대조. 두 사진에서 얼굴 둘레만 잘라 같은 틀에 번갈아 띄운다.
+ * 눈 · 코 · 입은 제자리에 그대로 있고 색과 잡음만 바뀌는 걸 보면, '같은 얼굴'이라는 글자가 뜨기 전에
+ * 플레이어가 먼저 알아챈다. 밝기가 비슷한 두 장이 1초에 한 번쯤 바뀌는 것이라 번쩍이지 않는다.
+ * '화면 효과 줄이기'에서는 훨씬 느리게 겹쳐 넘어간다.
+ */
+@Composable
+private fun FaceMatch(pictures: List<Picture>, visible: Boolean, calm: Boolean, modifier: Modifier = Modifier) {
+    val type = StolenTheme.type
+    val shown by animateFloatAsState(if (visible) 1f else 0f, tween(480), label = "faceMatch")
+    val hold = if (calm) 2_600 else 1_000
+    val blend = if (calm) 900 else 160
+    val swap = rememberInfiniteTransition(label = "faceSwap")
+    val mix by swap.animateFloat(
+        initialValue = 0f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            keyframes {
+                durationMillis = (hold + blend) * 2
+                0f at 0
+                0f at hold
+                1f at hold + blend
+                1f at hold * 2 + blend
+                0f at (hold + blend) * 2
+            },
+            RepeatMode.Restart,
+        ),
+        label = "faceMix",
+    )
+    Column(modifier.graphicsLayer { alpha = shown }, horizontalAlignment = Alignment.CenterHorizontally) {
+        BasicText(
+            text = stringResource(R.string.reveal_match_tag),
+            style = type.ui.copy(fontSize = ems(.64f), letterSpacing = 0.16.em, color = Gold),
+            modifier = Modifier.padding(bottom = emDp(.4f)),
+        )
+        Canvas(
+            Modifier
+                .fillMaxWidth(.8f)
+                .aspectRatio(1f)
+                .border(1.dp, AlertTone.Edge)
+                .padding(1.dp)
+                .background(Color.Black),
+        ) {
+            val frame = IntSize(size.width.roundToInt(), size.height.roundToInt())
+            pictures.take(2).forEachIndexed { index, picture ->
+                val weight = if (index == 0) 1f - mix else mix
+                if (weight <= 0f) return@forEachIndexed
+                val image = PixelArt.picture(picture)
+                val crop = PixelArt.faceCrop(picture) ?: Rect(0f, 0f, 1f, 1f)
+                drawImage(
+                    image = image,
+                    srcOffset = IntOffset((crop.left * image.width).roundToInt(), (crop.top * image.height).roundToInt()),
+                    srcSize = IntSize((crop.width * image.width).roundToInt(), (crop.height * image.height).roundToInt()),
+                    dstSize = frame,
+                    alpha = weight,
+                    filterQuality = FilterQuality.None,
+                )
+            }
+        }
     }
 }

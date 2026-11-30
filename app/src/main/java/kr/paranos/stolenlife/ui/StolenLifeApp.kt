@@ -1,5 +1,7 @@
 package kr.paranos.stolenlife.ui
 
+import kr.paranos.stolenlife.ui.components.LocalCalmScreen
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -80,6 +82,12 @@ private const val MONO_IDLE = "…"
  */
 @Composable
 fun StolenLifeApp(vm: GameViewModel) {
+    val calm = vm.state.collectAsStateWithLifecycle().value.calmScreen
+    CompositionLocalProvider(LocalCalmScreen provides calm) { PhoneShell(vm) }
+}
+
+@Composable
+private fun PhoneShell(vm: GameViewModel) {
     val state by vm.state.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
     val mono by vm.monologue.collectAsStateWithLifecycle()
@@ -143,6 +151,17 @@ fun StolenLifeApp(vm: GameViewModel) {
                         }
                     }
                 }
+                // 알림은 독백 바 바로 위. 위쪽의 앱 바 · 문서 머리 · 홈 시계를 가리지 않는다.
+                if (!ui.drawer.open) {
+                    ToastStack(
+                        toasts = ui.toasts,
+                        onTap = vm::tapToast,
+                        onDismiss = vm::dismissToast,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(start = emDp(.6f), end = emDp(.6f), bottom = emDp(.5f)),
+                    )
+                }
                 ui.raid?.let { RaidOverlay(it) }
                 if (ui.reviewing) {
                     // '대화 다시 보기' 중: 메신저를 마음껏 스크롤하고, 다 읽으면 FIN 으로 돌아간다.
@@ -196,11 +215,16 @@ fun StolenLifeApp(vm: GameViewModel) {
                 modifier = Modifier.padding(bottom = NavBarHeight),
             )
         }
-        ToastStack(
-            toasts = ui.toasts,
-            onTap = vm::tapToast,
-            modifier = Modifier.padding(top = emDp(1.7f), start = emDp(.6f), end = emDp(.6f)),
-        )
+        if (ui.drawer.open) {
+            // 단서함이 아래를 막고 있을 때만 위에서 내려온다(앱 바는 어차피 어둡게 덮여 있다).
+            ToastStack(
+                toasts = ui.toasts,
+                onTap = vm::tapToast,
+                onDismiss = vm::dismissToast,
+                fromTop = true,
+                modifier = Modifier.padding(top = StatusBarHeight + 4.dp, start = emDp(.6f), end = emDp(.6f)),
+            )
+        }
         ui.pinMenu?.let { PinMenuPopup(it, anchor, vm::choosePinOption, vm::dismissPinMenu) }
         ui.overlay?.let { OverlayHost(it, vm) }
         CrtScanlines(if (state.calmScreen) 0 else state.glitch)

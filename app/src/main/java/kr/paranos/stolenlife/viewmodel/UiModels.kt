@@ -77,7 +77,7 @@ data class Toast(val id: Long, val content: ToastContent, val action: ToastActio
 
 /** 화면 전체를 덮는 창. 하나만 뜬다(웹판 #ov). */
 sealed interface Overlay {
-    data class Chapter(val card: ChapterCard, val clock: String) : Overlay
+    data class Chapter(val card: ChapterCard, val clock: String, val afterMidnight: Boolean) : Overlay
 
     /** [shake] 는 오답마다 1씩 오른다. 화면은 값이 바뀔 때 좌우로 흔든다. */
     data class Keypad(

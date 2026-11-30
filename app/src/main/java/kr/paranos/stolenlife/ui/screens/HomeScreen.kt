@@ -1,5 +1,6 @@
 package kr.paranos.stolenlife.ui.screens
 
+import kr.paranos.stolenlife.ui.components.gameDate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -76,7 +77,7 @@ fun HomeScreen(state: GameState, intents: GameIntents, modifier: Modifier = Modi
             ) {
                 BasicText(state.clock, style = type.clock.copy(fontSize = ems(2.7f), lineHeight = ems(2.7f), color = Paper))
                 BasicText(
-                    text = stringResource(R.string.home_date, repo.homePlace(state)),
+                    text = stringResource(R.string.home_date, gameDate(state.afterMidnight), repo.homePlace(state)),
                     style = type.ui.copy(fontSize = ems(.72f), color = Phosphor),
                     modifier = Modifier.padding(top = emDp(.4f)),
                 )

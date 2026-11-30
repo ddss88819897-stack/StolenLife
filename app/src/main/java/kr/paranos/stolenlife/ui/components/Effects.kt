@@ -1,5 +1,7 @@
 package kr.paranos.stolenlife.ui.components
 
+import kr.paranos.stolenlife.data.GameTuning
+import androidx.compose.runtime.compositionLocalOf
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.RenderEffect
 import android.os.Build
@@ -30,6 +32,12 @@ import kotlinx.coroutines.delay
  * 화면 효과. 웹판 #crt · .g1~.g3 · .burst · .flash · .shake.
  * 원칙: 평소에는 조용하다. 강한 효과(반전 · 번쩍임 · 흔들림)는 교차검증 성공과 엔딩에만.
  */
+
+/**
+ * 설정의 '화면 효과 줄이기'. 켜져 있으면 연출(교차검증 · 반전 공개 · 경찰 진입)이
+ * 움직임 없이 결과 화면만 보여 준다.
+ */
+val LocalCalmScreen = compositionLocalOf { false }
 
 /** CRT 주사선: 3px 마다 1px. 글리치 단계가 오르면 진해진다. 터치를 가로채지 않는다. */
 @Composable
@@ -130,7 +138,7 @@ fun Modifier.screenFlash(seq: Int, enabled: Boolean = true): Modifier {
     var lit by remember { mutableStateOf(false) }
     LaunchedEffect(seq) {
         if (seq == 0 || !allowed) return@LaunchedEffect
-        delay(225)
+        delay(GameTuning.FLASH_LEAD_MS)
         lit = true
         delay(225)
         lit = false

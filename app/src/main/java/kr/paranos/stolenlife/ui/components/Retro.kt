@@ -1,5 +1,7 @@
 package kr.paranos.stolenlife.ui.components
 
+import kr.paranos.stolenlife.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
@@ -185,6 +187,11 @@ fun RetroButton(
             .padding(horizontal = emDp(.95f), vertical = emDp(.45f)),
     )
 }
+
+/** 게임 속 날짜. 이야기는 11월 3일(화) 23:12 에 시작해 자정을 넘기면 4일(수)이 된다. */
+@Composable
+fun gameDate(afterMidnight: Boolean): String =
+    stringResource(if (afterMidnight) R.string.date_after_midnight else R.string.date_first_night)
 
 /** 1-bit 도트 그림. 확대해도 번지지 않게 FilterQuality.None. */
 @Composable

@@ -35,6 +35,7 @@ interface GameIntents {
     fun hint()
     fun openChipPicker()
     fun tapToast(toast: Toast)
+    fun dismissToast(toast: Toast)
 
     // 문서 · 프로필 속 토큰
     fun openApp(app: AppId)

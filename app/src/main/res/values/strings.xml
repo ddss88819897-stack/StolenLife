@@ -63,6 +63,7 @@
     <string name="pin_menu_replace">[PIN] 이 문장으로 교체</string>
 
     <!-- 알림(토스트) -->
+    <string name="toast_dismiss_cd">알림 닫기</string>
     <string name="toast_tag_msg">[MSG]</string>
     <string name="toast_tag_file">[FILE]</string>
     <string name="toast_tag_spam">[SPAM]</string>
@@ -102,11 +103,13 @@
 
     <!-- 챕터 카드 -->
     <string name="chapter_number">CHAPTER %1$02d</string>
-    <string name="chapter_date">2026.11.03 (화) %1$s</string>
+    <string name="date_first_night">2026.11.03 (화)</string>
+    <string name="date_after_midnight">2026.11.04 (수)</string>
+    <string name="chapter_date">%1$s %2$s</string>
     <string name="chapter_tap">화면을 눌러 계속</string>
 
     <!-- 홈 런처 -->
-    <string name="home_date">2026.11.03 (화) · %1$s</string>
+    <string name="home_date">%1$s · %2$s</string>
     <string name="home_build">PARANOS 98 · BUILD 0419 · ROOTED</string>
 
     <!-- 앱 공통 바 -->
@@ -119,6 +122,7 @@
     <string name="search_tip_web">검색창을 누르거나 하단의 단서함을 열고 칩을 누르면 바로 검색된다. 문서를 읽는 중에도 단서함에서 바로 검색할 수 있다.</string>
     <string name="search_tip_insta">InstaPixel — 사람·계정 이름 칩으로 프로필을 찾는다.</string>
     <string name="search_tip_fb">FaceBook 95 — 사람·단체 이름 칩으로 프로필과 그룹을 찾는다. \'10년 전 오늘\'을 놓치지 말 것.</string>
+    <string name="reveal_match_tag">[MATCH] 얼굴 대조</string>
     <string name="search_none_title">검색 결과 없음</string>
     <string name="search_none_body">\'%1$s\'에 대한 결과가 없습니다.</string>
     <string name="search_new">NEW</string>
