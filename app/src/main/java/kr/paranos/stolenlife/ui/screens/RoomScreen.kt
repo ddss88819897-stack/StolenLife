@@ -1,5 +1,18 @@
 package kr.paranos.stolenlife.ui.screens
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import androidx.compose.runtime.rememberCoroutineScope
+import kr.paranos.stolenlife.ui.components.LocalCalmScreen
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -88,22 +101,73 @@ private fun GameState.spotState(spot: RoomSpot): SpotState {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoomContent(state: GameState, intents: GameIntents) {
+    // 조사: 누른 자리로 화면이 다가갔다가(약 2배) 잠시 뒤 물러난다. 독백만 바뀌던 것을 '들여다보는' 동작으로 만든다.
+    // '화면 효과 줄이기'에서는 다가가지 않는다.
+    val calm = LocalCalmScreen.current
+    var focus by remember { mutableStateOf<RoomSpot?>(null) }
+    var lastFocus by remember { mutableStateOf(RoomSpot.entries.first()) }
+    val zoom by animateFloatAsState(
+        targetValue = if (focus != null) 1f else 0f,
+        animationSpec = tween(if (focus != null) ROOM_APPROACH_MS.toInt() else 260, easing = RoomEase),
+        label = "roomZoom",
+    )
+    LaunchedEffect(focus) {
+        if (focus != null) {
+            delay(ROOM_FOCUS_MS)
+            focus = null
+        }
+    }
+    // 먼저 다가가고, 다 다가간 뒤에 조사 결과(독백 · 기록 문서)가 나온다.
+    val scope = rememberCoroutineScope()
+    var approach by remember { mutableStateOf<Job?>(null) }
+    val inspect: (RoomSpot) -> Unit = { spot ->
+        if (calm) {
+            intents.inspect(spot)
+        } else {
+            approach?.cancel()
+            lastFocus = spot
+            focus = spot
+            approach = scope.launch {
+                delay(ROOM_APPROACH_MS)
+                intents.inspect(spot)
+            }
+        }
+    }
     Column(Modifier.fillMaxWidth()) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
-                .edge(ROOM_RULE, 1.dp, Side.BOTTOM),
+                .edge(ROOM_RULE, 1.dp, Side.BOTTOM)
+                .clipToBounds(),
         ) {
-            PixelImage(PixelArt.room(), Modifier.fillMaxSize())
-            if (state.chapter >= 3) Siren(maxWidth, maxHeight)
-            RoomSpot.entries.forEach { spot ->
-                Hotspot(spot, state.spotState(spot), maxWidth, maxHeight) { intents.inspect(spot) }
+            val width = maxWidth
+            val height = maxHeight
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(
+                            (lastFocus.leftPct + lastFocus.widthPct / 2f) / 100f,
+                            (lastFocus.topPct + lastFocus.heightPct / 2f) / 100f,
+                        )
+                        scaleX = 1f + ROOM_ZOOM * zoom
+                        scaleY = scaleX
+                    },
+            ) {
+                PixelImage(PixelArt.room(), Modifier.fillMaxSize())
+                if (state.chapter >= 3) Siren(width, height)
+                // 다가가 있는 동안에는 [ + ] 표식을 거둔다.
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - zoom }) {
+                    RoomSpot.entries.forEach { spot ->
+                        Hotspot(spot, state.spotState(spot), width, height) { inspect(spot) }
+                    }
+                }
             }
         }
         Column(Modifier.padding(start = emDp(.9f), end = emDp(.9f), top = emDp(.7f), bottom = emDp(1.2f))) {
             Heading(stringResource(R.string.room_inspect))
-            RoomSpot.entries.forEach { spot -> InspectRow(spot, state.spotState(spot)) { intents.inspect(spot) } }
+            RoomSpot.entries.forEach { spot -> InspectRow(spot, state.spotState(spot)) { inspect(spot) } }
             val records = GameRepository.room.records.filter { (doc, _) -> state.hasRead(doc) }
             if (records.isNotEmpty()) {
                 Spacer(Modifier.size(emDp(1.2f)))
@@ -115,6 +179,11 @@ fun RoomContent(state: GameState, intents: GameIntents) {
         }
     }
 }
+
+private const val ROOM_ZOOM = 1.1f
+private const val ROOM_APPROACH_MS = 380L
+private const val ROOM_FOCUS_MS = 2_400L
+private val RoomEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 
 @Composable
 private fun Heading(text: String) {

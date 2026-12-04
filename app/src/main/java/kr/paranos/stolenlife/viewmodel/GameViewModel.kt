@@ -894,12 +894,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     // ═════════════════════════════════════════════════════════════════════════
 
     override fun dialModem() {
-        if (blocked) return
+        if (blocked || _ui.value.dialing) return
         sfx(Sfx.MODEM)
         say(Narration.MODEM_DIAL)
+        ui { copy(dialing = true) }
         run.launch {
-            delay(MODEM_CONNECT_MS)
-            push(AppView.ParanConnected)
+            try {
+                delay(GameTuning.MODEM_CONNECT_MS)
+                push(AppView.ParanConnected)
+            } finally {
+                ui { copy(dialing = false) }
+            }
         }
     }
 
@@ -1204,7 +1209,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
     }
 
     private companion object {
-        const val MODEM_CONNECT_MS = 1_300L
         const val PROXY_BURST_MS = 320L
         const val PROXY_BURST_GAP_MS = 80L
         const val RESTORED_TITLE_CHARS = 14

@@ -189,7 +189,7 @@ enum class Picture(
     val ink: Long = PHOTO_INK,
     val ground: Long = PHOTO_GROUND,
 ) {
-    WALL(120, 214, 0xFF1F3A2B, 0xFF070A08),
+    WALL(120, 214, 0xFF2F5A42, 0xFF070A08),
     CONTRACT(192, 144),
     FISH(192, 144),
     LIGHT(192, 192),
@@ -774,6 +774,10 @@ object GameTuning {
     const val TOAST_MAX_MS = 10_000L
     const val TOAST_MAX = 2
     const val FRESH_CHIP_MS = 4_000L
+    /** 모뎀이 전화를 걸어 접속하기까지. 터미널의 접속 과정 표시가 이 시간 안에 끝난다. */
+    const val MODEM_CONNECT_MS = 1_300L
+    /** 주운 단서의 꼬리표가 누른 자리에서 단서함 버튼까지 날아가는 시간. 닿는 순간 단서함 숫자가 튄다. */
+    const val CHIP_FLIGHT_MS = 460
     const val CHAPTER3_DELAY_MS = 2_600L
     const val PROXY_HOLD_MS = 1_500L
     const val KEYPAD_HINT_AFTER_FAILS = 3

@@ -1,5 +1,8 @@
 package kr.paranos.stolenlife.ui
 
+import kr.paranos.stolenlife.ui.screens.AppStage
+import kr.paranos.stolenlife.ui.components.ChipFlight
+import androidx.compose.ui.platform.LocalDensity
 import kr.paranos.stolenlife.ui.components.LocalCalmScreen
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
@@ -98,6 +101,7 @@ private fun PhoneShell(vm: GameViewModel) {
     val onBoot = entry?.destination?.hasRoute<BootRoute>() ?: true
     // 핀 메뉴를 띄울 자리: 마지막으로 손가락이 닿은 곳
     var anchor by remember { mutableStateOf(Offset.Zero) }
+    val statusBarPx = with(LocalDensity.current) { StatusBarHeight.toPx() }
 
     Box(
         Modifier
@@ -146,7 +150,14 @@ private fun PhoneShell(vm: GameViewModel) {
                             composable<PhoneRoute> {
                                 val canHandle = ui.locked || ui.overlay != null || ui.pinMenu != null || ui.drawer.open || !ui.nav.atHome
                                 BackHandler(enabled = canHandle) { vm.handleSystemBack() }
-                                AppHost(ui.nav, state, ui.typing, vm)
+                                AppStage(
+                                    nav = ui.nav,
+                                    state = state,
+                                    typing = ui.typing,
+                                    intents = vm,
+                                    origin = { Offset(anchor.x, anchor.y - statusBarPx) },
+                                    dialing = ui.dialing,
+                                )
                             }
                         }
                     }
@@ -225,6 +236,7 @@ private fun PhoneShell(vm: GameViewModel) {
                 modifier = Modifier.padding(top = StatusBarHeight + 4.dp, start = emDp(.6f), end = emDp(.6f)),
             )
         }
+        ChipFlight(state.chips, origin = { anchor }, enabled = !onBoot && !state.calmScreen && ui.raid == null)
         ui.pinMenu?.let { PinMenuPopup(it, anchor, vm::choosePinOption, vm::dismissPinMenu) }
         ui.overlay?.let { OverlayHost(it, vm) }
         CrtScanlines(if (state.calmScreen) 0 else state.glitch)

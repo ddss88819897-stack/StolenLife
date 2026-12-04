@@ -1,5 +1,16 @@
 package kr.paranos.stolenlife.ui.screens
 
+import kr.paranos.stolenlife.ui.components.LocalCalmScreen
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.LinearEasing
 import kr.paranos.stolenlife.ui.components.gameDate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,6 +76,7 @@ fun HomeScreen(state: GameState, intents: GameIntents, modifier: Modifier = Modi
     val repo = GameRepository
     Box(modifier.fillMaxSize().background(Void)) {
         PixelImage(PixelArt.picture(Picture.WALL), Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        WallBeam(Modifier.fillMaxSize())
         // 원본은 위→아래 어두워지는 그라데이션. 여기서는 단색 막 한 장으로 대신한다.
         Box(Modifier.fillMaxSize().background(HOME_SCRIM))
         Column(Modifier.fillMaxSize().padding(horizontal = emDp(1f), vertical = emDp(1.1f))) {
@@ -165,4 +177,39 @@ private fun HomeIcon(
     }
 }
 
-private val HOME_SCRIM = Color(0x9E0B0D0C)
+private val HOME_SCRIM = Color(0x700B0D0C)
+
+/**
+ * 배경화면 등대의 빛줄기. 등불 자리에서 두 가닥이 천천히 돌며 아이콘 위를 훑고 지나간다
+ * (이 전화기에서 등대는 '지켜보는 것'이다). 그라데이션 대신 폭이 다른 삼각형 두 겹.
+ * '화면 효과 줄이기'에서는 한 방향에 멈춰 있다.
+ */
+@Composable
+private fun WallBeam(modifier: Modifier = Modifier) {
+    val calm = LocalCalmScreen.current
+    val turn = rememberInfiniteTransition(label = "wallBeam")
+    val spin by turn.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(11_000, easing = LinearEasing)),
+        label = "wallBeamAngle",
+    )
+    val angle = if (calm) 197f else spin
+    Canvas(modifier) {
+        val lamp = Offset(size.width * PixelArt.WALL_LAMP.x, size.height * PixelArt.WALL_LAMP.y)
+        val reach = size.height
+        listOf(0f, 180f).forEach { side ->
+            rotate(angle + side, pivot = lamp) {
+                listOf(0.15f to 0.05f, 0.06f to 0.08f).forEach { (spread, alpha) ->
+                    val beam = Path().apply {
+                        moveTo(lamp.x, lamp.y)
+                        lineTo(lamp.x + reach, lamp.y - reach * spread)
+                        lineTo(lamp.x + reach, lamp.y + reach * spread)
+                        close()
+                    }
+                    drawPath(beam, Paper.copy(alpha = alpha))
+                }
+            }
+        }
+    }
+}

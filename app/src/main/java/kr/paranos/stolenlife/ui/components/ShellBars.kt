@@ -1,5 +1,9 @@
 package kr.paranos.stolenlife.ui.components
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -280,6 +284,19 @@ fun SystemNavBar(
     onHint: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 단서가 늘면 숫자가 한 번 튄다. 꼬리표가 날아와 닿는 박자에 맞춘다(ChipFlight).
+    val calm = LocalCalmScreen.current
+    val pop = remember { Animatable(0f) }
+    var counted by remember { mutableIntStateOf(chipCount) }
+    LaunchedEffect(chipCount) {
+        val gained = chipCount > counted
+        counted = chipCount
+        if (gained) {
+            if (!calm) delay(GameTuning.CHIP_FLIGHT_MS.toLong())
+            pop.snapTo(1f)
+            pop.animateTo(0f, tween(480))
+        }
+    }
     Row(
         modifier
             .fillMaxWidth()
@@ -296,6 +313,8 @@ fun SystemNavBar(
             on = drawerOpen,
             onClick = onDrawer,
             count = stringResource(R.string.chip_count, chipCount),
+            countPop = pop.value,
+            countGrows = !calm,
             dot = dot,
         )
         NavButton(stringResource(R.string.nav_hint_glyph), stringResource(R.string.nav_hint), enabled, false, onHint)
@@ -311,6 +330,8 @@ private fun androidx.compose.foundation.layout.RowScope.NavButton(
     onClick: () -> Unit,
     count: String? = null,
     dot: Boolean = false,
+    countPop: Float = 0f,
+    countGrows: Boolean = true,
 ) {
     val type = StolenTheme.type
     Box(
@@ -326,7 +347,14 @@ private fun androidx.compose.foundation.layout.RowScope.NavButton(
             BasicText(label, style = type.ui.copy(fontSize = ems(.74f), letterSpacing = 0.03.em, color = if (on) Paper else ShellTone.NavIdle))
             if (count != null) {
                 Spacer(Modifier.width(emDp(.3f)))
-                BasicText(count, style = type.keypad.copy(fontSize = ems(.74f), color = Gold))
+                BasicText(
+                    text = count,
+                    style = type.keypad.copy(fontSize = ems(.74f), color = androidx.compose.ui.graphics.lerp(Gold, Paper, countPop)),
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = if (countGrows) 1f + 0.6f * countPop else 1f
+                        scaleY = scaleX
+                    },
+                )
             }
         }
         if (dot) {

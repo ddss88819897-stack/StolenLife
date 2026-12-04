@@ -1,5 +1,15 @@
 package kr.paranos.stolenlife.ui.components
 
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearEasing
 import kr.paranos.stolenlife.data.GameTuning
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.graphicsLayer
@@ -408,34 +418,150 @@ private fun EvidenceCard(label: String, text: String, modifier: Modifier = Modif
 }
 
 // ── 챕터 카드 ────────────────────────────────────────────────────────────────
+//
+// 번호 → 가는 줄과 그림 → 제목 → 장소 · 시각 → 안내 순으로 떠오른다. 챕터마다 그림이 하나씩 다르다.
+//   1장 열려 있던 문        위쪽에 문틈으로 새는 빛 한 줄
+//   2장 몸이 먼저 기억한다    심장 박동선(독백 바에 흐르는 그 선)
+//   3장 거울 속의 타인       제목이 아래로 뒤집혀 비친다
+// 화면을 누르면 언제든 넘어간다. '화면 효과 줄이기'에서는 처음부터 다 보이고 그림은 멈춰 있다.
+
+private const val CARD_BEAT_MS = 260L
+private const val CARD_BEATS = 5
 
 @Composable
 private fun ChapterCardView(chapter: Overlay.Chapter) {
     val type = StolenTheme.type
+    val calm = LocalCalmScreen.current
     val card = chapter.card
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        BasicText(
-            text = stringResource(R.string.chapter_number, card.number),
-            style = type.keypad.copy(fontSize = ems(.82f), letterSpacing = 0.55.em, color = Gold),
-        )
-        Swatch(Gold.copy(alpha = 0.55f), Modifier.padding(vertical = emDp(1.1f)).width(emDp(3.2f)).height(1.dp))
-        ChromaText(
-            text = card.title,
-            style = type.chapterTitle.copy(fontSize = ems(1.95f), lineHeight = ems(2.5f), color = Paper, textAlign = TextAlign.Center),
-            modifier = Modifier.padding(top = emDp(.15f), bottom = emDp(.5f)),
-        )
-        BasicText(
-            text = card.place + "\n" + stringResource(R.string.chapter_date, gameDate(chapter.afterMidnight), chapter.clock),
-            style = type.ui.copy(fontSize = ems(.74f), lineHeight = ems(.74f * 1.8f), color = Mute, textAlign = TextAlign.Center),
-        )
-        Spacer(Modifier.height(emDp(3f)))
-        BlinkText(
-            text = stringResource(R.string.chapter_tap),
-            style = type.ui.copy(fontSize = ems(.76f), letterSpacing = 0.2.em, color = WindowTone.ChapterHint),
-            periodMs = 1600,
-            // 깜빡여도 사라지지 않게: 가장 흐릴 때도 70%
-            low = 0.7f,
-        )
+    var beat by remember(card.number) { mutableIntStateOf(if (calm) CARD_BEATS else 0) }
+    LaunchedEffect(card.number) {
+        while (beat < CARD_BEATS) {
+            beat++
+            delay(CARD_BEAT_MS)
+        }
+    }
+    val number by animateFloatAsState(if (beat >= 1) 1f else 0f, tween(420, easing = Arrive), label = "cardNumber")
+    val rule by animateFloatAsState(if (beat >= 2) 1f else 0f, tween(700, easing = Arrive), label = "cardRule")
+    val title by animateFloatAsState(if (beat >= 3) 1f else 0f, tween(520, easing = Arrive), label = "cardTitle")
+    val place by animateFloatAsState(if (beat >= 4) 1f else 0f, tween(420), label = "cardPlace")
+    val hint by animateFloatAsState(if (beat >= CARD_BEATS) 1f else 0f, tween(420), label = "cardHint")
+
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        ChapterMotif(card.number, rule, calm, Modifier.fillMaxSize())
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            BasicText(
+                text = stringResource(R.string.chapter_number, card.number),
+                style = type.keypad.copy(fontSize = ems(.82f), letterSpacing = 0.55.em, color = Gold),
+                modifier = Modifier.graphicsLayer { alpha = number },
+            )
+            // 가는 줄은 가운데에서 양옆으로 그어진다.
+            Swatch(
+                Gold.copy(alpha = 0.55f),
+                Modifier
+                    .padding(vertical = emDp(1.1f))
+                    .width(emDp(3.2f))
+                    .height(1.dp)
+                    .graphicsLayer { scaleX = rule },
+            )
+            val titleStyle = type.chapterTitle.copy(fontSize = ems(1.95f), lineHeight = ems(2.5f), color = Paper, textAlign = TextAlign.Center)
+            ChromaText(
+                text = card.title,
+                style = titleStyle,
+                modifier = Modifier
+                    .padding(top = emDp(.15f), bottom = emDp(.5f))
+                    .graphicsLayer {
+                        alpha = title
+                        translationY = (1f - title) * 8.dp.toPx()
+                    },
+            )
+            if (card.number == 3) {
+                // 거울: 같은 제목이 뒤집혀 흐리게 비친다.
+                ChromaText(
+                    text = card.title,
+                    style = titleStyle,
+                    spread = 2f,
+                    modifier = Modifier
+                        .offset(y = -emDp(.9f))
+                        .graphicsLayer {
+                            scaleY = -1f
+                            alpha = 0.17f * title
+                        },
+                )
+            }
+            BasicText(
+                text = card.place + "\n" + stringResource(R.string.chapter_date, gameDate(chapter.afterMidnight), chapter.clock),
+                style = type.ui.copy(fontSize = ems(.74f), lineHeight = ems(.74f * 1.8f), color = Mute, textAlign = TextAlign.Center),
+                modifier = Modifier.graphicsLayer { alpha = place },
+            )
+            Spacer(Modifier.height(emDp(3f)))
+            BlinkText(
+                text = stringResource(R.string.chapter_tap),
+                style = type.ui.copy(fontSize = ems(.76f), letterSpacing = 0.2.em, color = WindowTone.ChapterHint),
+                periodMs = 1600,
+                // 깜빡여도 사라지지 않게: 가장 흐릴 때도 70%
+                low = 0.7f,
+                modifier = Modifier.graphicsLayer { alpha = hint },
+            )
+        }
+    }
+}
+
+/** 챕터 카드 위쪽의 그림. [shown] 0 → 1 로 드러난다. 색은 카드가 이미 쓰는 색(종이색 · 금색)뿐이다. */
+@Composable
+private fun ChapterMotif(chapter: Int, shown: Float, calm: Boolean, modifier: Modifier = Modifier) {
+    val loop = rememberInfiniteTransition(label = "motif")
+    val phase by loop.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2_600, easing = LinearEasing)),
+        label = "motifPhase",
+    )
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        when (chapter) {
+            1 -> {
+                // 문틈: 가는 빛 한 줄이 조금 벌어지고, 바닥으로 빛이 번진다(계단식 두 겹).
+                val gap = (1.dp.toPx() + 8.dp.toPx() * shown)
+                val top = h * 0.09f
+                val bottom = h * 0.31f
+                // 문짝과 문틀: 아주 옅게 깔아서, 빛줄기가 '열린 문틈'으로 읽히게 한다.
+                val leaf = 76.dp.toPx()
+                drawRect(Paper.copy(alpha = 0.045f * shown), Offset(w / 2f - gap / 2f - leaf, top), Size(leaf, bottom - top))
+                drawRect(Paper.copy(alpha = 0.12f * shown), Offset(w / 2f - gap / 2f - leaf, top), Size(leaf + gap + 1.dp.toPx(), bottom - top), style = Stroke(1.dp.toPx()))
+                drawRect(Paper.copy(alpha = 0.6f * shown), Offset(w / 2f - gap / 2f, top), Size(gap, bottom - top))
+                listOf(5f to 0.05f, 2.4f to 0.08f).forEach { (spread, alpha) ->
+                    val spill = Path().apply {
+                        moveTo(w / 2f - gap / 2f, bottom)
+                        lineTo(w / 2f + gap / 2f, bottom)
+                        lineTo(w / 2f + gap * spread, h * 0.37f)
+                        lineTo(w / 2f - gap * spread, h * 0.37f)
+                        close()
+                    }
+                    drawPath(spill, Paper.copy(alpha = alpha * shown))
+                }
+            }
+
+            2 -> {
+                // 박동선: 평평한 선 위로 뾰족한 박동 하나가 왼쪽에서 오른쪽으로 지나간다.
+                val y = h * 0.27f
+                val unit = 7.dp.toPx()
+                val x = if (calm) w / 2f else -unit * 8 + (w + unit * 16) * phase
+                val beatLine = Path().apply {
+                    moveTo(0f, y)
+                    lineTo(x - unit * 4, y)
+                    lineTo(x - unit * 3, y - unit * 0.8f)
+                    lineTo(x - unit * 2, y + unit * 1.2f)
+                    lineTo(x - unit, y - unit * 5.5f)
+                    lineTo(x, y + unit * 2.4f)
+                    lineTo(x + unit, y)
+                    lineTo(x + unit * 2.5f, y - unit * 1.1f)
+                    lineTo(x + unit * 4, y)
+                    lineTo(w, y)
+                }
+                drawPath(beatLine, Gold.copy(alpha = 0.5f * shown), style = Stroke(1.5.dp.toPx()))
+            }
+        }
     }
 }
 

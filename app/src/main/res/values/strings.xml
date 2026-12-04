@@ -136,6 +136,9 @@
     <string name="paran_banner">천리안 V5.0 터미널 에뮬레이터</string>
     <string name="paran_boot">(C) 1998 ParanOS Project\n\n모뎀 상태: 대기\n</string>
     <string name="paran_dial">"ATDT 01410  (전화 접속)"</string>
+    <string name="paran_dial_command">ATDT 01410</string>
+    <string name="paran_dialing">DIALING</string>
+    <string name="paran_carrier">CARRIER 28800</string>
     <string name="paran_connect">CONNECT 28800/ARQ/V34</string>
     <string name="paran_welcome">천리안에 오신 것을 환영합니다.\n\n명령어를 고르십시오 (키보드 입력 차단됨)\n</string>
     <string name="paran_go">go paran</string>

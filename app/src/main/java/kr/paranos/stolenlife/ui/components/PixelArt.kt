@@ -1,5 +1,6 @@
 package kr.paranos.stolenlife.ui.components
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
@@ -58,6 +59,9 @@ object PixelArt {
             iconPainter(app)(sketch)
         }
     }
+
+    /** 홈 배경화면 속 등불의 자리(그림 크기에 대한 비율). 홈 화면의 도는 빛줄기가 여기서 나온다. */
+    val WALL_LAMP = Offset(0.63f, 0.36f)
 
     /** 203호 방 그림: 디더링하지 않은 저해상도 컬러 도트(120×160 을 2배로 그림). */
     fun room(): ImageBitmap = cache.getOrPut("room") { paintRoom().asImageBitmap() }
@@ -430,8 +434,8 @@ object PixelArt {
     }
 
     private fun paintWall(s: Sketch) = with(s) {
+        // 빛줄기는 여기 굽지 않는다. 홈 화면이 등불 자리([WALL_LAMP])에서 도는 빛을 따로 그린다.
         fillVertical(0f, h, 10, 70); full()
-        fill(rgba(255, 255, 255, 0.18f)); poly(w * .62f, h * .36f, -w * .2f, h * .12f, -w * .2f, h * .5f)
         fill(gray(150)); poly(w * .6f, h * .38f, w * .66f, h * .38f, w * .69f, h * .62f, w * .57f, h * .62f)
         fill(gray(240)); rect(w * .6f, h * .34f, w * .06f, h * .04f)
         fill(gray(35)); rect(0f, h * .62f, w, h)

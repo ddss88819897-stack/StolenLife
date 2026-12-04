@@ -1,5 +1,14 @@
 package kr.paranos.stolenlife.ui.screens
 
+import kr.paranos.stolenlife.ui.components.LocalCalmScreen
+import kr.paranos.stolenlife.data.GameTuning
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,7 +51,7 @@ import kr.paranos.stolenlife.viewmodel.GameIntents
 // ═════════════════════════════════════════════════════════════════════════════
 
 @Composable
-fun ParanContent(top: AppView, intents: GameIntents) {
+fun ParanContent(top: AppView, intents: GameIntents, dialing: Boolean = false) {
     val type = StolenTheme.type
     val term = type.terminal.copy(fontSize = ems(.84f), lineHeight = ems(.84f * 1.65f), color = ParanTone.Text)
     Column(Modifier.fillMaxWidth()) {
@@ -97,11 +106,54 @@ fun ParanContent(top: AppView, intents: GameIntents) {
                     },
                     style = term,
                 )
-                TerminalButton(stringResource(R.string.paran_dial), intents::dialModem)
+                if (dialing) DialLog(term) else TerminalButton(stringResource(R.string.paran_dial), intents::dialModem)
             }
         }
     }
 }
+
+/**
+ * 전화 접속 과정. 기다리는 1.3초 동안 명령 → 발신 → 회선 잡음 → 반송파 순으로 한 줄씩 찍힌다.
+ * 잡음 줄은 실제 모뎀이 그랬듯 뜻 없는 글자가 쏟아진다('화면 효과 줄이기'에서는 한 번만 찍고 멈춘다).
+ */
+@Composable
+private fun DialLog(term: androidx.compose.ui.text.TextStyle) {
+    val calm = LocalCalmScreen.current
+    val total = GameTuning.MODEM_CONNECT_MS
+    var elapsed by remember { mutableLongStateOf(0L) }
+    var noise by remember { mutableStateOf(lineNoise()) }
+    LaunchedEffect(Unit) {
+        while (elapsed < total) {
+            delay(DIAL_TICK_MS)
+            elapsed += DIAL_TICK_MS
+            if (!calm) noise = lineNoise()
+        }
+    }
+    val progress = elapsed.toFloat() / total
+    BasicText(
+        text = buildAnnotatedString {
+            withStyle(SpanStyle(color = ParanTone.Yellow)) { append(stringResource(R.string.paran_prompt)) }
+            append(stringResource(R.string.paran_dial_command))
+            append("\n")
+            append(stringResource(R.string.paran_dialing))
+            append(".".repeat(1 + (progress.coerceAtMost(0.4f) / 0.4f * 9).toInt()))
+            if (progress >= 0.4f) {
+                append("\n")
+                withStyle(SpanStyle(color = ParanTone.Cyan)) { append(noise) }
+            }
+            if (progress >= 0.85f) {
+                append("\n")
+                append(stringResource(R.string.paran_carrier))
+            }
+        },
+        style = term,
+    )
+}
+
+private const val DIAL_TICK_MS = 90L
+private const val NOISE_GLYPHS = "~^`*%#@{}|<>/=+-_.:;!?&\$"
+
+private fun lineNoise(): String = buildString { repeat(26) { append(NOISE_GLYPHS.random()) } }
 
 /** `> 명령` 버튼. 누르는 동안만 파랗게 반전. */
 @Composable

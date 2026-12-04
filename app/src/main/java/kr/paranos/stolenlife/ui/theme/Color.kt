@@ -237,7 +237,7 @@ object AlertTone {
 object BootTone {
     val Surface = Color(0xFF050606)
     val Text = Color(0xFF6F8A78)
-    val Foot = Color(0xFF4F5953)
+    val Foot = Color(0xFF7A857F)
 }
 
 /** 오실로스코프 · CRT */
