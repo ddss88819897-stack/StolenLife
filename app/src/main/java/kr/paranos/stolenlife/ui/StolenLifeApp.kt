@@ -2,6 +2,7 @@ package kr.paranos.stolenlife.ui
 
 import kr.paranos.stolenlife.ui.screens.PrologueCutscene
 import kr.paranos.stolenlife.ui.components.moodOf
+import kr.paranos.stolenlife.ui.components.MOOD_DRAIN_MS
 import kr.paranos.stolenlife.ui.components.moodGrade
 import kr.paranos.stolenlife.ui.components.Moods
 import kr.paranos.stolenlife.ui.screens.AppStage
@@ -64,7 +65,8 @@ import kr.paranos.stolenlife.ui.components.screenShake
 import kr.paranos.stolenlife.ui.screens.AppBarHeight
 import kr.paranos.stolenlife.ui.screens.AppHost
 import kr.paranos.stolenlife.ui.screens.BootScreen
-import kr.paranos.stolenlife.ui.screens.RaidOverlay
+import kr.paranos.stolenlife.ui.screens.EndingCutscene
+import kr.paranos.stolenlife.viewmodel.RaidStage
 import kr.paranos.stolenlife.ui.theme.Void
 import kr.paranos.stolenlife.viewmodel.GameViewModel
 
@@ -115,7 +117,17 @@ private fun PhoneShell(vm: GameViewModel) {
             .screenShake(ui.fx.shake, enabled = !state.calmScreen)
             .screenFlash(ui.fx.flash, enabled = !state.calmScreen)
             // 주인공의 심리가 화면 전체의 색으로 옮겨진다. 컷신은 제 색으로 보여 준다.
-            .moodGrade(if (ui.prologue) Moods.Neutral else moodOf(state), calm = state.calmScreen)
+            .moodGrade(
+                target = when {
+                    ui.prologue -> Moods.Neutral
+                    ui.raid == RaidStage.FIRE -> Moods.Ember
+                    ui.raid?.let { it < RaidStage.FIRE } == true -> Moods.Torch
+                    else -> moodOf(state)
+                },
+                calm = state.calmScreen,
+                // 불이 꺼지는 동안에는 색이 뚝 끊기지 않고 천천히 빠진다.
+                shiftMs = if (ui.raid == RaidStage.LIGHTS_OUT) MOOD_DRAIN_MS else null,
+            )
             .pointerInput(Unit) {
                 awaitEachGesture {
                     anchor = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
@@ -179,7 +191,7 @@ private fun PhoneShell(vm: GameViewModel) {
                             .padding(start = emDp(.6f), end = emDp(.6f), bottom = emDp(.5f)),
                     )
                 }
-                ui.raid?.let { RaidOverlay(it) }
+                ui.raid?.let { EndingCutscene(it, onTap = vm::tapMonologue) }
                 if (ui.reviewing) {
                     // '대화 다시 보기' 중: 메신저를 마음껏 스크롤하고, 다 읽으면 FIN 으로 돌아간다.
                     RetroButton(

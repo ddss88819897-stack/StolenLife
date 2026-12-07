@@ -147,6 +147,14 @@ object SoundBank {
             Voice(0f, 0.5f, Wave.NOISE, 0.15f, lowPass = 800f),
         )
 
+        Sfx.CUFF -> listOf(
+            Voice(0f, 0.025f, Wave.NOISE, 0.07f, lowPass = 3200f),
+            Voice(0f, 0.025f, Wave.NOISE, 0.06f, delayMs = 55, lowPass = 3200f),
+            Voice(0f, 0.05f, Wave.NOISE, 0.1f, delayMs = 115, lowPass = 2400f),
+            Voice(1900f, 0.05f, Wave.SQUARE, 0.012f, delayMs = 115, lowPass = 4000f),
+            Voice(140f, 0.1f, Wave.SINE, 0.05f, delayMs = 115),
+        )
+
         // 28.8k 모뎀 다이얼: 85ms 간격 톱니파 16번, 주파수는 매번 무작위
         Sfx.MODEM -> List(16) { i ->
             Voice(500f + Random.nextFloat() * 2000f, 0.1f, Wave.SAWTOOTH, 0.025f, delayMs = i * 85L)

@@ -104,6 +104,8 @@
     <!-- 프롤로그 컷신 -->
     <string name="prologue_cell">해송 0419호</string>
     <string name="prologue_skip">화면을 누르면 건너뜁니다</string>
+    <string name="ending_room">파란여관 203호</string>
+    <string name="ending_lighthouse">백로도 등대</string>
 
     <!-- 챕터 카드 -->
     <string name="chapter_number">CHAPTER %1$02d</string>

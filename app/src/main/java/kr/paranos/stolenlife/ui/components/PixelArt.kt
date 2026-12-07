@@ -310,7 +310,8 @@ object PixelArt {
     private val ICON_INK = 0xFFC9D3C9.toInt()
     private val ICON_GROUND = 0xFF0F1312.toInt()
 
-    private val LIGHT_SPRITE = listOf(
+    /** 등대 8×12칸. y 등불 · k 난간과 받침 · w 흰 몸통 · r 붉은 띠 */
+    internal val LIGHT_SPRITE = listOf(
         "...yy...", "..yyyy..", "..kkkk..", "...ww...", "..wrrw..", "..wwww..",
         "..wrrw..", "..wwww..", ".wwrrww.", ".wwwwww.", "wwwwwwww", "kkkkkkkk",
     )

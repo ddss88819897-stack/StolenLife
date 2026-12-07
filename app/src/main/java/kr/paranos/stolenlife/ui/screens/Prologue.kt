@@ -55,12 +55,12 @@ import kotlin.random.Random
  *   수염    까슬한 수염이 턱을 덮고 덥수룩하게 자란다.                        ~2026
  *
  * 위쪽의 연도가 2006 에서 2026 까지 올라가고, 살빛은 해가 갈수록 잿빛으로 빠진다.
- * 그림은 가로 60칸 × 세로 40칸의 도트이고 사각형으로만 그린다. 손은 엔딩에서 수갑이 채워지는 그 오른손과 같은 모양이다.
+ * 그림은 가로 60칸 × 세로 40칸의 도트이고 사각형으로만 그린다. 눈과 손은 엔딩 컷신(Ending.kt)에서 같은 그림으로 다시 나온다.
  * '화면 효과 줄이기'에서는 TV 불빛이 깜빡이지 않는다.
  */
 
-private const val COLS = 60
-private const val ROWS = 40
+internal const val COLS = 60
+internal const val ROWS = 40
 
 private const val T_START = 0.4f
 private const val T_ROOM = 2.8f
@@ -79,19 +79,19 @@ private val TvDim = Color(0xFF4A6C86)
 private val TvBright = Color(0xFFC4DCEA)
 private val TvLight = Color(0xFF7FA6C8)
 private val Shadow = Color(0xFF040506)
-private val SkinYoung = Color(0xFFB8916F)
-private val SkinOld = Color(0xFF8E867A)
-private val Hair = Color(0xFF1C1815)
-private val GrayHair = Color(0xFF77736B)
-private val EyeWhite = Color(0xFFD9D4C6)
-private val EyeDull = Color(0xFF9D998D)
-private val Iris = Color(0xFF3A2C22)
-private val Pupil = Color(0xFF0A0908)
+internal val SkinYoung = Color(0xFFB8916F)
+internal val SkinOld = Color(0xFF8E867A)
+internal val Hair = Color(0xFF1C1815)
+internal val GrayHair = Color(0xFF77736B)
+internal val EyeWhite = Color(0xFFD9D4C6)
+internal val EyeDull = Color(0xFF9D998D)
+internal val Iris = Color(0xFF3A2C22)
+internal val Pupil = Color(0xFF0A0908)
 private val Gown = Color(0xFF434E58)
 private val GownDark = Color(0xFF39424B)
 private val Sleeve = Color(0xFF5A6772)
-private val Vein = Color(0xFF6F8494)
-private val Spot = Color(0xFF4E3B2C)
+internal val Vein = Color(0xFF6F8494)
+internal val Spot = Color(0xFF4E3B2C)
 
 @Composable
 fun PrologueCutscene(onDone: () -> Unit, modifier: Modifier = Modifier) {
@@ -169,7 +169,7 @@ private fun shot(t: Float, from: Float, to: Float): Float? {
 private fun local(t: Float, from: Float, to: Float): Float = ((t - from) / (to - from)).coerceIn(0f, 1f)
 
 /** 칸 단위로 찍는 도구. 좌표는 칸이고, 모든 색에 장면의 투명도가 곱해진다. */
-private class Plot(
+internal class Plot(
     private val scope: DrawScope,
     private val cell: Float,
     private val alpha: Float,
@@ -209,10 +209,10 @@ private class Plot(
 }
 
 /** 늦게 나타나는 것들의 진하기: [at] 에서 나타나기 시작해 [over] 만큼 지나면 다 나온다. */
-private fun appear(p: Float, at: Float, over: Float = 0.12f): Float = ((p - at) / over).coerceIn(0f, 1f)
+internal fun appear(p: Float, at: Float, over: Float = 0.12f): Float = ((p - at) / over).coerceIn(0f, 1f)
 
 /** 칸마다 정해진 난수(0~1). 수염이 매번 같은 자리에 난다. */
-private fun grain(x: Int, y: Int, salt: Int = 0): Float {
+internal fun grain(x: Int, y: Int, salt: Int = 0): Float {
     var h = x * 73856093 xor y * 19349663 xor salt * 83492791
     h = h xor (h ushr 13)
     h *= 0x5bd1e995
@@ -220,7 +220,7 @@ private fun grain(x: Int, y: Int, salt: Int = 0): Float {
     return (h and 0xFFFF) / 65535f
 }
 
-private fun shade(color: Color, k: Float): Color = Color(color.red * k, color.green * k, color.blue * k, color.alpha)
+internal fun shade(color: Color, k: Float): Color = Color(color.red * k, color.green * k, color.blue * k, color.alpha)
 
 // ── 방: TV 불빛과 등을 보이고 앉은 사람 ─────────────────────────────────────────
 
@@ -257,12 +257,27 @@ private fun room(g: Plot, t: Float, tv: Float) {
 // ── 눈: 안광이 꺼지고 주름이 진다 ───────────────────────────────────────────────
 
 private fun eyes(g: Plot, p: Float, age: Float, tv: Float) {
+    val blink = p in 0.47f..0.49f
+    paintEyes(g, p, age, open = if (blink) 0.5f else 4.2f - 1.5f * p) { cx ->
+        // 안광: 눈에 맺힌 흰 빛. 절반쯤 지나면 완전히 꺼진다.
+        g.box(cx - 2, 17, 2, 2, Color.White, 1f - appear(p, 0.08f, 0.42f))
+        // TV 가 비친 작은 네모는 조금 더 버티다가 그마저 흐려진다.
+        g.box(cx + 1, 19, 2, 1, TvLight, (0.5f + 0.4f * tv) * (1f - appear(p, 0.5f, 0.4f)))
+    }
+    tvGlow(g, tv)
+}
+
+/**
+ * 화면을 채운 두 눈. [p] 가 클수록 흰자가 탁해지고 주름이 진다(0 = 2006년, 1 = 2026년).
+ * [open] 은 눈이 떠진 높이(칸)이고 0.6 아래면 감은 눈이다. [catchlight] 는 눈동자 위에 맺힌 빛을 그린다(눈 하나의 가운데 칸을 받는다).
+ */
+internal fun paintEyes(g: Plot, p: Float, age: Float, open: Float, catchlight: (cx: Int) -> Unit) {
     val skin = lerp(SkinYoung, SkinOld, age)
     val shadow = shade(skin, 0.74f)
     val line = shade(skin, 0.42f)
     val white = lerp(EyeWhite, EyeDull, p)
     val brow = lerp(Hair, GrayHair, p * 0.45f)
-    val blink = p in 0.47f..0.49f
+    val closed = open < 0.6f
 
     g.box(0, 0, COLS, ROWS, skin)
     g.box(0, 0, 4, ROWS, shadow)
@@ -272,17 +287,12 @@ private fun eyes(g: Plot, p: Float, age: Float, tv: Float) {
     g.box(35, 9, 17, 2, brow)
 
     for (cx in listOf(17f, 43f)) {
-        // 눈꺼풀이 해마다 조금씩 처진다.
-        val open = if (blink) 0.5f else 4.2f - 1.5f * p
         g.ellipse(cx, 18.5f, 9.5f, open + 2.4f, shadow)
         g.ellipse(cx, 19f, 8f, open, white)
-        if (!blink) {
+        if (!closed) {
             g.ellipse(cx, 19f, 3.4f, 3.4f, lerp(Iris, shade(Iris, 0.7f), p), limit = open - 0.4f)
             g.ellipse(cx, 19f, 1.6f, 1.6f, Pupil, limit = open - 0.4f)
-            // 안광: 눈에 맺힌 흰 빛. 절반쯤 지나면 완전히 꺼진다.
-            g.box(cx.toInt() - 2, 17, 2, 2, Color.White, 1f - appear(p, 0.08f, 0.42f))
-            // TV 가 비친 작은 네모는 조금 더 버티다가 그마저 흐려진다.
-            g.box(cx.toInt() + 1, 19, 2, 1, TvLight, (0.5f + 0.4f * tv) * (1f - appear(p, 0.5f, 0.4f)))
+            catchlight(cx.toInt())
         }
         g.row(cx.toInt() - 7, cx.toInt() + 6, (19f - open).roundToInt() - 1, line)
     }
@@ -312,8 +322,6 @@ private fun eyes(g: Plot, p: Float, age: Float, tv: Float) {
     g.row(16, 43, 6, line, appear(p, 0.78f) * 0.8f)
     g.column(29, 8, 11, line, appear(p, 0.66f))
     g.column(31, 9, 11, line, appear(p, 0.66f))
-
-    tvGlow(g, tv)
 }
 
 // ── 손: 엔딩에서 수갑이 채워지는 그 오른손 ──────────────────────────────────────
@@ -326,25 +334,40 @@ private const val HAND_Y = 0
 private const val HAND_ZOOM = 1.6f
 
 private fun hand(g: Plot, p: Float, age: Float, tv: Float) {
-    val skin = lerp(SkinYoung, SkinOld, age)
-    val shadow = shade(skin, 0.74f)
-    val line = shade(skin, 0.45f)
-
     // 환자복 무릎
     g.box(0, 0, COLS, ROWS, GownDark)
     for (x in 0 until COLS step 6) g.box(x, 0, 3, ROWS, Gown)
     g.box(0, 31, COLS, 9, Color.Black, 0.28f)
 
-    // 손은 화면을 채우도록 1.6배로 키워 그린다(아래부터 g 는 손 기준의 칸이다).
-    val backdrop = g
-    @Suppress("NAME_SHADOWING")
-    val g = backdrop.zoomed(HAND_ZOOM, 6f, 9f)
+    // 손은 화면을 채우도록 1.6배로 키워 그린다.
+    paintHand(g.zoomed(HAND_ZOOM, 6f, 9f), lerp(SkinYoung, SkinOld, age), p, Sleeve)
+
+    tvGlow(g, tv)
+}
+
+/**
+ * 오른손(손끝이 왼쪽, 팔목이 오른쪽). [g] 의 원점이 손의 왼쪽 위 귀다(가로 36칸 × 세로 14칸).
+ * [p] 가 클수록 마디 주름 · 힘줄 · 핏줄 · 검버섯이 드러난다. 그림자는 ([shadowX], [shadowY]) 만큼 떨어져 깔린다.
+ */
+internal fun paintHand(
+    g: Plot,
+    skin: Color,
+    p: Float,
+    sleeve: Color,
+    shadowX: Float = 0.6f,
+    shadowY: Float = 0.7f,
+    shadowAlpha: Float = 0.4f,
+    sleeveLength: Int = 9,
+) {
+    val shadow = shade(skin, 0.74f)
+    val line = shade(skin, 0.45f)
     val parts = FINGERS + PALM
-    parts.forEach { (x, y, w, h) -> g.box(HAND_X + x + 0.6f, HAND_Y + y + 0.7f, w.toFloat(), h.toFloat(), Color.Black, 0.4f) }
+    parts.forEach { (x, y, w, h) -> g.box(HAND_X + x + shadowX, HAND_Y + y + shadowY, w.toFloat(), h.toFloat(), Color.Black, shadowAlpha) }
+    g.box(HAND_X + 27 + shadowX, HAND_Y + 3 + shadowY, sleeveLength.toFloat(), 11f, Color.Black, shadowAlpha)
     parts.forEach { (x, y, w, h) -> g.box(HAND_X + x, HAND_Y + y, w, h, skin) }
     // 소매
-    g.box(HAND_X + 27, HAND_Y + 3, 9, 11, Sleeve)
-    g.column(HAND_X + 27, HAND_Y + 3, HAND_Y + 13, shade(Sleeve, 1.25f))
+    g.box(HAND_X + 27, HAND_Y + 3, sleeveLength, 11, sleeve)
+    g.column(HAND_X + 27, HAND_Y + 3, HAND_Y + 13, shade(sleeve, 1.25f))
 
     FINGERS.forEach { (x, y, w, h) ->
         // 손톱
@@ -365,8 +388,6 @@ private fun hand(g: Plot, p: Float, age: Float, tv: Float) {
     listOf(12 to 9, 15 to 11, 11 to 12, 16 to 8, 13 to 4, 20 to 9).forEachIndexed { index, (x, y) ->
         g.dot(HAND_X + x, HAND_Y + y, lerp(skin, Spot, 0.65f), appear(p, 0.7f + index * 0.03f))
     }
-
-    tvGlow(backdrop, tv)
 }
 
 // ── 수염: 까슬한 점에서 덥수룩한 턱수염까지 ─────────────────────────────────────

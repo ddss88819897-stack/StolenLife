@@ -117,6 +117,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
             if (s.started && s.monoLog.lastOrNull() != line) {
                 edit { copy(monoLog = (monoLog + line).takeLast(GameTuning.MONO_LOG_MAX)) }
             }
+            raidBeat(line)
         },
     )
     val monologue: StateFlow<MonologueUi> = mono.ui
@@ -1105,16 +1106,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         haptic(HapticKind.DOUBLE_BUZZ)
         delay(RAID_SHOUT_MS)
         ui { copy(raid = RaidStage.SHOUT) }
-        delay(RAID_AFTERMATH_MS)
-        ui { copy(raid = RaidStage.AFTERMATH) }
+        delay(RAID_CUFF_MS)
+        // 수갑: 그림이 먼저 말한다(손이 들어오고 → 닫히는 소리). 마지막 독백은 그 뒤에 흐른다.
+        ui { copy(raid = RaidStage.CUFF) }
+        delay(RAID_CUFF_SNAP_MS)
+        sfx(Sfx.CUFF)
+        haptic(HapticKind.TICK)
+        delay(RAID_CUFF_HOLD_MS)
+        // 마지막 독백: 줄이 바뀔 때마다 장면도 넘어간다([raidBeat]).
         say(script.lastWords, auto = true).await()
+        delay(RAID_FIRE_HOLD_MS)
+        ui { copy(raid = RaidStage.LIGHTS_OUT) }
+        delay(RAID_LIGHTS_OUT_MS)
+        ui { copy(raid = RaidStage.DARK) }
         delay(RAID_FIN_MS)
 
         val log = s.log
         fun count(kind: LogKind) = log.count { it.kind == kind }
+        // 컷신의 마지막 장면(불 꺼진 등대)은 FIN 뒤에 그대로 남는다.
         ui {
             copy(
-                raid = null,
                 locked = false,
                 overlay = Overlay.Fin(
                     searches = count(LogKind.SEARCH),
@@ -1126,17 +1137,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         }
     }
 
+    /** 마지막 독백의 줄 → 엔딩 컷신의 장면. 첫 줄은 이미 떠 있는 수갑 장면 위에서 흐른다. */
+    private fun raidBeat(line: String) {
+        if (_ui.value.raid == null) return
+        val index = repo.ending.lastWords.indexOf(line)
+        if (index < 0) return
+        ui { copy(raid = RAID_BEATS.getOrElse(index) { RAID_BEATS.last() }) }
+    }
+
     /** FIN 창을 잠시 치우고 엔딩 메신저를 다시 읽는다. 다른 조작은 막아 둔다(스크롤만 가능). */
     override fun reviewEnding() {
         val fin = _ui.value.overlay as? Overlay.Fin ?: return
         finShelved = fin
-        ui { copy(overlay = null, locked = true, reviewing = true, nav = PhoneNav(AppId.MESSENGER, listOf(AppView.Root))) }
+        ui { copy(overlay = null, locked = true, reviewing = true, raid = null, nav = PhoneNav(AppId.MESSENGER, listOf(AppView.Root))) }
     }
 
     override fun backToFin() {
         val fin = finShelved ?: return
         finShelved = null
-        ui { copy(overlay = fin, locked = false, reviewing = false) }
+        ui { copy(overlay = fin, locked = false, reviewing = false, raid = RaidStage.DARK) }
     }
 
     override fun restartFromFin() {
@@ -1228,7 +1247,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         const val ENDING_REVEAL_DELAY_MS = 900L
         const val ENDING_RAID_DELAY_MS = 600L
         const val RAID_SHOUT_MS = 1_000L
-        const val RAID_AFTERMATH_MS = 2_200L
-        const val RAID_FIN_MS = 1_200L
+        const val RAID_CUFF_MS = 2_200L
+        const val RAID_FIN_MS = 1_000L
+
+        /** 수갑 장면이 뜬 뒤 수갑이 닫히기까지. Ending.kt 의 CUFF_SNAP_S 와 같아야 소리와 그림이 맞는다. */
+        const val RAID_CUFF_SNAP_MS = 1_000L
+        const val RAID_CUFF_HOLD_MS = 1_100L
+
+        /** 마지막 줄이 끝난 뒤 불타는 등대를 더 보여 주는 시간 */
+        const val RAID_FIRE_HOLD_MS = 1_500L
+
+        /** 불길이 잦아들고 등불이 꺼지는 장면의 길이. Ending.kt 의 DIE_S 보다 길어야 한다. */
+        const val RAID_LIGHTS_OUT_MS = 2_300L
+        val RAID_BEATS = listOf(RaidStage.CUFF, RaidStage.EYES, RaidStage.WINDOW, RaidStage.FIRE)
     }
 }

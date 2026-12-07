@@ -128,7 +128,35 @@ data class Fx(
     val shake: Int = 0,
 )
 
-enum class RaidStage { BANG, SHOUT, AFTERMATH }
+/**
+ * 엔딩 컷신(경찰 진입 → FIN)의 장면. 그림은 ui/screens/Ending.kt 가 그린다.
+ * CUFF 부터 FIRE 까지는 마지막 독백의 줄마다 한 장면씩 넘어간다.
+ */
+enum class RaidStage {
+    /** 쾅—! 문이 터진다 */
+    BANG,
+
+    /** "경찰이다!" 문간의 그림자와 손전등 */
+    SHOUT,
+
+    /** 떨어진 폰 위로 오른손, 손목에 수갑 */
+    CUFF,
+
+    /** 손전등이 맺힌 눈이 감긴다 */
+    EYES,
+
+    /** 창밖의 먼 섬. 연도가 1998 로 되감긴다 */
+    WINDOW,
+
+    /** 불타는 등대 */
+    FIRE,
+
+    /** 불길이 잦아들고 등불이 꺼진다 */
+    LIGHTS_OUT,
+
+    /** 어둠. 이 위로 FIN 이 뜬다 */
+    DARK,
+}
 
 data class PhoneUi(
     val nav: PhoneNav = PhoneNav(),
