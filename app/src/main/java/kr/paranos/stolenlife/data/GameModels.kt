@@ -183,24 +183,34 @@ enum class Reaction {
  * 1-bit 디더링 사진. 크기와 2색 팔레트는 웹판 IMGDEF 그대로다.
  * 실제 그림은 ui 쪽 페인터가 같은 키로 그린다.
  */
+/**
+ * 사진이 찍힌 때. 오래된 사진일수록 해상도가 낮고 색이 바랬다 — 사진만 봐도 언제 것인지 짐작이 가게 한다.
+ *   THEME   홈 배경화면(사진이 아니라 폰 테마)
+ *   OLD     1998~2005년: 필름 사진 · 스캔본. 도트가 굵고, 바래고, 먼지와 긁힘이 있다.
+ *   RECENT  2021~2026년: 요즘 폰카. 세 배 촘촘하고 입자가 곱다.
+ *   FEED    감시 카메라 화면. 그 사이 어디쯤의 해상도에 잡음.
+ */
+enum class PhotoEra { THEME, OLD, RECENT, FEED }
+
 enum class Picture(
     val width: Int,
     val height: Int,
     val ink: Long = PHOTO_INK,
     val ground: Long = PHOTO_GROUND,
+    val era: PhotoEra = PhotoEra.RECENT,
 ) {
-    WALL(120, 214, 0xFF2F5A42, 0xFF070A08),
-    CONTRACT(192, 144),
-    FISH(192, 144),
-    LIGHT(192, 192),
+    WALL(120, 214, 0xFF2F5A42, 0xFF070A08, PhotoEra.THEME),
+    CONTRACT(192, 144),                                     // 2026.10 오병철이 올린 계약서 사진
+    FISH(192, 144),                                         // 2026.09 낚시
+    LIGHT(192, 192, era = PhotoEra.OLD),                    // 불타기 전의 백로도 등대(1998년 이전)
     COFFEE(192, 144),
     KANG(96, 96),
-    KANGCUP(192, 192),
-    PODIUM(192, 144),
-    RADIO(144, 144, 0xFFD8BC8E, 0xFF17100A),
-    CCTV(144, 144, 0xFF93B89C, 0xFF08110B),
-    SCAN(192, 160),
-    GROUP(192, 128),
+    KANGCUP(192, 192),                                      // 2026.10
+    PODIUM(192, 144),                                       // 2026.09 기념식
+    RADIO(144, 144, 0xFFD8BC8E, 0xFF17100A, PhotoEra.OLD),  // 2005.04 라디오 부스
+    CCTV(144, 144, 0xFF93B89C, 0xFF08110B, PhotoEra.FEED),
+    SCAN(192, 160, era = PhotoEra.OLD),                     // 1998.02 진료기록 스캔
+    GROUP(192, 128),                                        // 2021.06
     FOOD(192, 192),
     ISLAND(192, 192),
     HARBOR(192, 128),

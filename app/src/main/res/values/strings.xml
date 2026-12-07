@@ -101,6 +101,10 @@
     <string name="lock_closed">[LOCKED //]</string>
     <string name="lock_open">[OPEN //]</string>
 
+    <!-- 프롤로그 컷신 -->
+    <string name="prologue_cell">해송 0419호</string>
+    <string name="prologue_skip">화면을 누르면 건너뜁니다</string>
+
     <!-- 챕터 카드 -->
     <string name="chapter_number">CHAPTER %1$02d</string>
     <string name="date_first_night">2026.11.03 (화)</string>

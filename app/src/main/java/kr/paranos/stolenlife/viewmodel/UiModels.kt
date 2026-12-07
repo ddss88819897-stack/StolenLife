@@ -140,6 +140,8 @@ data class PhoneUi(
     val pinMenu: PinMenu? = null,
     /** 메신저 '입력 중…' */
     val typing: Boolean = false,
+    /** 새 게임을 누른 뒤 프롤로그 컷신(독방의 20년)이 흐르는 중. 끝나거나 건너뛰면 1장이 시작된다. */
+    val prologue: Boolean = false,
     /** 파란누리 모뎀이 전화를 걸고 있다(ATDT ~ CONNECT 사이). 터미널이 접속 과정을 한 줄씩 찍는다. */
     val dialing: Boolean = false,
     /** 엔딩 연출 중 입력 차단(웹판 LOCK) */

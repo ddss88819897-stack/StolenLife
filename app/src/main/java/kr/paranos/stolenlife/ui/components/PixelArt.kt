@@ -15,6 +15,7 @@ import android.graphics.Typeface
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kr.paranos.stolenlife.data.AppId
+import kr.paranos.stolenlife.data.PhotoEra
 import kr.paranos.stolenlife.data.Picture
 import kotlin.math.PI
 import kotlin.math.cos
@@ -45,7 +46,7 @@ object PixelArt {
      */
     fun picture(picture: Picture): ImageBitmap = cache.getOrPut("pic:${picture.name}") {
         val painter = photoPainter(picture)
-        if (picture == Picture.WALL) {
+        if (picture.era == PhotoEra.THEME) {
             dither(picture.width, picture.height, picture.ink.toInt(), picture.ground.toInt(), painter)
         } else {
             grainy(picture, painter)
@@ -101,7 +102,6 @@ object PixelArt {
     //   → 사진 고유의 두 색 사이로 색 입히기 → 색 입자(R·B 가 따로 튐)
     // 시드는 사진마다 고정이라 볼 때마다 같은 노이즈가 나온다.
 
-    private const val PHOTO_SCALE = 2
     private const val GRAIN = 0.24f       // 휘도 입자 세기(중간 톤 기준, 0~1)
     private const val GRAIN_COARSE = 0.6f // 굵은 입자(원본 도트 크기) 비율
     private const val CHROMA = 0.16f      // 색 입자 세기
@@ -111,7 +111,7 @@ object PixelArt {
     private const val MOTTLE = 0.11f      // 넓은 얼룩(고르지 않은 빛 · 인화 얼룩) 세기
     private const val DUST_PER_PX = 1f / 1800 // 먼지 · 반점 밀도
     private const val TEARS = 3           // 옆으로 밀린 가로 띠(전송 오류) 개수
-    private const val MOTTLE_CELL = 22    // 얼룩 한 칸 크기(px, 2배 해상도 기준)
+    private const val MOTTLE_CELL = 11    // 얼룩 한 칸 크기(밑그림 px 기준. 실제 크기는 여기에 배율을 곱한다)
 
     /** 사진 속 얼굴 스프라이트(16×16칸)의 자리. 밑그림과 엔딩의 얼굴 대조 화면이 같은 값을 쓴다. */
     private class FacePose(val cx: Float, val cy: Float, private val divisor: Int, private val minScale: Int) {
@@ -139,31 +139,51 @@ object PixelArt {
         return Rect(pose.cx - w / 2, pose.cy - h / 2, pose.cx + w / 2, pose.cy + h / 2)
     }
 
-    /** 엔딩에서 얼굴을 맞대 보는 두 장은 얼굴이 읽혀야 해서 잡음을 덜 얹는다(나머지 사진은 1). */
-    private fun roughness(picture: Picture): Float = if (faceCrop(picture) != null) 0.4f else 1f
+    /**
+     * 사진의 마감. 찍힌 때([PhotoEra])에 따라 해상도와 낡은 정도가 다르다.
+     *   [scale]  밑그림을 몇 배로 그리나. 1이면 도트가 굵게 보이고(옛 사진), 3이면 촘촘하다(요즘 사진).
+     *   [rough]  잡음의 세기(1 = 가장 거칠다)
+     *   [blur]   흐림을 몇 번 거나
+     *   [fade]   바랜 정도. 검은 곳이 뜨고 흰 곳이 가라앉는다.
+     *   [wear]   먼지 · 긁힘 · 밀린 가로 띠가 있나
+     */
+    private class Finish(val scale: Int, val rough: Float, val blur: Int, val fade: Float, val wear: Boolean)
+
+    private fun finishOf(picture: Picture): Finish {
+        // 엔딩에서 얼굴을 맞대 보는 두 장은 얼굴이 읽혀야 해서, 낡았어도 잡음과 흠집은 덜 얹는다.
+        val face = faceCrop(picture) != null
+        return when (picture.era) {
+            PhotoEra.OLD -> Finish(scale = 1, rough = if (face) 0.5f else 1f, blur = 1, fade = 0.26f, wear = !face)
+            PhotoEra.FEED -> Finish(scale = 2, rough = 0.4f, blur = 2, fade = 0f, wear = false)
+            PhotoEra.RECENT, PhotoEra.THEME -> Finish(scale = 3, rough = 0.36f, blur = 1, fade = 0f, wear = false)
+        }
+    }
 
     private fun grainy(picture: Picture, paint: (Sketch) -> Unit): ImageBitmap {
-        val rough = roughness(picture)
+        val finish = finishOf(picture)
+        val rough = finish.rough
+        val scale = finish.scale
         val baseW = picture.width
         val baseH = picture.height
-        val width = baseW * PHOTO_SCALE
-        val height = baseH * PHOTO_SCALE
+        val width = baseW * scale
+        val height = baseH * scale
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(android.graphics.Color.BLACK)
-        canvas.scale(PHOTO_SCALE.toFloat(), PHOTO_SCALE.toFloat())
+        canvas.scale(scale.toFloat(), scale.toFloat())
         paint(Sketch(canvas, baseW.toFloat(), baseH.toFloat()))
 
         val pixels = IntArray(width * height)
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        val light = soften(soften(FloatArray(pixels.size) { luminance(pixels[it]) }, width, height), width, height)
+        var light = FloatArray(pixels.size) { luminance(pixels[it]) }
+        repeat(finish.blur) { light = soften(light, width, height) }
 
         val rnd = Random(0x0419 + picture.ordinal * 7919)
         val coarse = FloatArray(baseW * baseH) { gauss(rnd) }
         val bands = FloatArray(height) { gauss(rnd) * BANDING * rough }
-        val mottle = mottle(width, height, rnd)
-        val scuffs = scuffs(width, height, rnd, rough)
-        val tears = if (rough < 1f) IntArray(height) else tears(height, rnd)
+        val mottle = mottle(width, height, MOTTLE_CELL * scale, rnd)
+        val scuffs = if (finish.wear) scuffs(width, height, rnd) else FloatArray(width * height)
+        val tears = if (finish.wear) tears(height, rnd) else IntArray(height)
         val ink = picture.ink.toInt()
         val ground = picture.ground.toInt()
         val (ir, ig, ib) = Triple((ink shr 16) and 0xFF, (ink shr 8) and 0xFF, ink and 0xFF)
@@ -178,8 +198,10 @@ object PixelArt {
                 val dx = (x + .5f) / width - .5f
                 l *= 1f - VIGNETTE * (dx * dx + dy * dy) * 2f
                 l += mottle[i] * MOTTLE
+                // 바램: 검은 곳은 뜨고 흰 곳은 가라앉아 전체가 회색 쪽으로 모인다.
+                l = l * (1f - finish.fade) + finish.fade * 0.42f
                 // 필름 입자는 중간 톤에서 가장 거칠고 아주 밝거나 어두운 곳에서는 잦아든다.
-                val grain = (1 - GRAIN_COARSE) * gauss(rnd) + GRAIN_COARSE * coarse[(y / PHOTO_SCALE) * baseW + x / PHOTO_SCALE]
+                val grain = (1 - GRAIN_COARSE) * gauss(rnd) + GRAIN_COARSE * coarse[(y / scale) * baseW + x / scale]
                 l += grain * GRAIN * rough * (.6f + 1.6f * l * (1 - l)) + bands[y] + scuffs[i]
                 l = l.coerceIn(0f, 1f)
                 val r = gr + (ir - gr) * l + (rnd.nextFloat() - .5f) * CHROMA * rough * 255
@@ -206,14 +228,14 @@ object PixelArt {
      * 넓고 부드러운 얼룩(-1~1). 성긴 격자에 난수를 놓고 부드럽게 이어서, 단색 면이 '칠한 것'이 아니라
      * 빛을 받은 실제 표면처럼 보이게 한다.
      */
-    private fun mottle(width: Int, height: Int, rnd: Random): FloatArray {
-        val cols = width / MOTTLE_CELL + 2
-        val rows = height / MOTTLE_CELL + 2
+    private fun mottle(width: Int, height: Int, cell: Int, rnd: Random): FloatArray {
+        val cols = width / cell + 2
+        val rows = height / cell + 2
         val grid = FloatArray(cols * rows) { rnd.nextFloat() * 2 - 1 }
         fun ease(t: Float) = t * t * (3 - 2 * t)
         return FloatArray(width * height) { i ->
-            val fx = (i % width).toFloat() / MOTTLE_CELL
-            val fy = (i / width).toFloat() / MOTTLE_CELL
+            val fx = (i % width).toFloat() / cell
+            val fy = (i / width).toFloat() / cell
             val cx = fx.toInt()
             val cy = fy.toInt()
             val tx = ease(fx - cx)
@@ -225,9 +247,8 @@ object PixelArt {
     }
 
     /** 먼지 · 반점 · 세로 긁힘을 밝기 차이로 미리 찍어 둔다(대부분 밝은 티, 가끔 검은 점). */
-    private fun scuffs(width: Int, height: Int, rnd: Random, rough: Float): FloatArray {
+    private fun scuffs(width: Int, height: Int, rnd: Random): FloatArray {
         val out = FloatArray(width * height)
-        if (rough < 1f) return out
         repeat((width * height * DUST_PER_PX).toInt()) {
             val size = 1 + rnd.nextInt(3)
             val cx = rnd.nextInt(width - size)

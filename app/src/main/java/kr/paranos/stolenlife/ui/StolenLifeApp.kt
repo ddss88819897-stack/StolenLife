@@ -1,5 +1,9 @@
 package kr.paranos.stolenlife.ui
 
+import kr.paranos.stolenlife.ui.screens.PrologueCutscene
+import kr.paranos.stolenlife.ui.components.moodOf
+import kr.paranos.stolenlife.ui.components.moodGrade
+import kr.paranos.stolenlife.ui.components.Moods
 import kr.paranos.stolenlife.ui.screens.AppStage
 import kr.paranos.stolenlife.ui.components.ChipFlight
 import androidx.compose.ui.platform.LocalDensity
@@ -110,6 +114,8 @@ private fun PhoneShell(vm: GameViewModel) {
             .windowInsetsPadding(WindowInsets.displayCutout)
             .screenShake(ui.fx.shake, enabled = !state.calmScreen)
             .screenFlash(ui.fx.flash, enabled = !state.calmScreen)
+            // 주인공의 심리가 화면 전체의 색으로 옮겨진다. 컷신은 제 색으로 보여 준다.
+            .moodGrade(if (ui.prologue) Moods.Neutral else moodOf(state), calm = state.calmScreen)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     anchor = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial).position
@@ -148,7 +154,7 @@ private fun PhoneShell(vm: GameViewModel) {
                                 )
                             }
                             composable<PhoneRoute> {
-                                val canHandle = ui.locked || ui.overlay != null || ui.pinMenu != null || ui.drawer.open || !ui.nav.atHome
+                                val canHandle = ui.prologue || ui.locked || ui.overlay != null || ui.pinMenu != null || ui.drawer.open || !ui.nav.atHome
                                 BackHandler(enabled = canHandle) { vm.handleSystemBack() }
                                 AppStage(
                                     nav = ui.nav,
@@ -239,6 +245,7 @@ private fun PhoneShell(vm: GameViewModel) {
         ChipFlight(state.chips, origin = { anchor }, enabled = !onBoot && !state.calmScreen && ui.raid == null)
         ui.pinMenu?.let { PinMenuPopup(it, anchor, vm::choosePinOption, vm::dismissPinMenu) }
         ui.overlay?.let { OverlayHost(it, vm) }
+        if (ui.prologue) PrologueCutscene(onDone = vm::finishPrologue)
         CrtScanlines(if (state.calmScreen) 0 else state.glitch)
     }
 }

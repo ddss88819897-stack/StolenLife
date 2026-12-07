@@ -21,6 +21,7 @@ import kr.paranos.stolenlife.data.SoundChannel
 interface GameIntents {
     // 부팅
     fun newGame()
+    fun finishPrologue()
     fun continueGame()
 
     // 껍데기(독백 바 · 하단 바 · 단서함)

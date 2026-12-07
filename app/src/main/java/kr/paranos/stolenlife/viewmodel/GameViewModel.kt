@@ -313,8 +313,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
         ui { PhoneUi(fx = fx) }
     }
 
+    /** 새 게임: 먼저 프롤로그 컷신을 튼다. 게임 상태는 컷신이 끝난 뒤에 새로 만든다(그 전에는 예전 저장이 그대로 남는다). */
     override fun newGame() {
         resetRun()
+        ui { copy(prologue = true) }
+    }
+
+    /** 컷신이 끝났거나 건너뛰었다: 1장을 시작한다. */
+    override fun finishPrologue() {
+        if (!_ui.value.prologue) return
+        ui { copy(prologue = false) }
         run.launch { startGame() }
     }
 
@@ -462,6 +470,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application), G
 
     /** 시스템 뒤로 가기: 처리했으면 true. 홈에서 아무것도 안 열렸으면 false(앱 종료로 넘김). */
     fun handleSystemBack(): Boolean {
+        if (_ui.value.prologue) {
+            finishPrologue()
+            return true
+        }
         val current = _ui.value
         if (current.reviewing) {
             backToFin()

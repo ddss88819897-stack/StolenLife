@@ -83,13 +83,26 @@ val AppBarHeight: Dp = 36.dp
  * 폰 화면 한가운데. 홈이면 런처, 아니면 앱 창(타이틀바 + 본문).
  * 문서 · 프로필은 어느 앱에서 열려도 같은 모양으로 그린다(웹판 appHTML).
  */
-private const val APP_OPEN_MS = 190
-private val AppOpenEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+private const val APP_OPEN_MS = 260
+private const val APP_CLOSE_MS = 200
+// 켤 때는 천천히 떼어 내 부드럽게 멎고, 끌 때는 머뭇하다 빨려 들어간다. 둘 다 중간 과정이 눈에 보이는 곡선이다.
+private val AppOpenEase = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
+private val AppCloseEase = CubicBezierEasing(0.4f, 0f, 1f, 1f)
+
+/** 닫히는 동안 붙잡아 둘 마지막 앱 화면과, 그 앱이 열린 자리(닫힐 때 그리로 돌아간다). */
+private class AppMemory {
+    var app: AppId? = null
+    var nav: PhoneNav? = null
+    var origin: Offset = Offset.Zero
+}
 
 /**
- * 홈에서 앱을 열 때의 전환. 누른 아이콘 자리([origin])에서 창이 화면 크기로 벌어진다 —
- * 윈도 95 가 창을 열 때 그리던 테두리 사각형이다. 벌어지는 동안 뒤에는 홈 화면이 그대로 보인다.
- * 앱 안에서의 이동과 닫기는 예전처럼 바로 바뀐다. '화면 효과 줄이기'에서는 열 때도 바로 바뀐다.
+ * 앱이 켜지고 꺼지는 전환.
+ *   켤 때  누른 아이콘 자리([origin])에서 창이 화면 크기로 벌어진다. 창 테두리가 먼저 보이고 그 안에 앱이 드러난다
+ *          (윈도 95 가 창을 열 때 그리던 테두리 사각형).
+ *   끌 때  창이 열렸던 아이콘 자리로 다시 줄어든다(켤 때보다 빠르게).
+ * 그동안 뒤에는 홈 화면이 그대로 보인다. 앱 안에서의 이동은 바로 바뀐다.
+ * '화면 효과 줄이기'에서는 켜고 끌 때도 바로 바뀐다.
  */
 @Composable
 fun AppStage(
@@ -102,36 +115,64 @@ fun AppStage(
     dialing: Boolean = false,
 ) {
     val app = nav.app
+    val open = app != null
     val calm = LocalCalmScreen.current
-    // 직전에 그린 앱(없으면 홈). 그리는 중에 읽고, 그린 뒤에 고친다.
-    val last = remember { arrayOfNulls<AppId>(1) }
-    val opening = app != null && last[0] == null && !calm
-    val reveal = remember(app) { Animatable(if (opening) 0f else 1f) }
-    val from = remember(app) { origin() }
-    LaunchedEffect(app) { reveal.animateTo(1f, tween(APP_OPEN_MS, easing = AppOpenEase)) }
-    SideEffect { last[0] = app }
+    // 직전에 그린 화면. 그리는 중에 읽고, 그린 뒤에 고친다.
+    val memory = remember { AppMemory() }
+    val opening = open && memory.app == null
+    val closing = !open && memory.app != null
+    val reveal = remember(open) {
+        Animatable(
+            when {
+                calm -> if (open) 1f else 0f
+                opening -> 0f
+                closing -> 1f
+                else -> if (open) 1f else 0f
+            },
+        )
+    }
+    val from = remember(open) { if (open) origin() else memory.origin }
+    LaunchedEffect(open) {
+        if (open) {
+            reveal.animateTo(1f, tween(APP_OPEN_MS, easing = AppOpenEase))
+        } else {
+            reveal.animateTo(0f, tween(APP_CLOSE_MS, easing = AppCloseEase))
+        }
+    }
+    SideEffect {
+        memory.app = app
+        if (open) {
+            memory.nav = nav
+            memory.origin = from
+        }
+    }
 
+    val shown = if (open) nav else memory.nav
     Box(modifier.fillMaxSize()) {
-        if (app != null && reveal.value < 1f) HomeScreen(state, intents)
-        Box(
-            Modifier
-                .fillMaxSize()
-                .drawWithContent {
-                    val t = reveal.value
-                    if (t >= 1f) {
-                        drawContent()
-                        return@drawWithContent
-                    }
-                    val half = 36.dp.toPx()
-                    val left = lerp(from.x - half, 0f, t).coerceAtLeast(0f)
-                    val top = lerp(from.y - half, 0f, t).coerceAtLeast(0f)
-                    val right = lerp(from.x + half, size.width, t).coerceAtMost(size.width)
-                    val bottom = lerp(from.y + half, size.height, t).coerceAtMost(size.height)
-                    clipRect(left, top, right, bottom) { this@drawWithContent.drawContent() }
-                    drawRect(Paper.copy(alpha = 0.8f), Offset(left, top), Size(right - left, bottom - top), style = Stroke(1.dp.toPx()))
-                },
-        ) {
-            AppHost(nav, state, typing, intents, dialing = dialing)
+        if (!open || reveal.value < 1f) HomeScreen(state, intents)
+        if (shown != null && (open || reveal.value > 0f)) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        val t = reveal.value
+                        if (t >= 1f) {
+                            drawContent()
+                            return@drawWithContent
+                        }
+                        val half = 36.dp.toPx()
+                        val left = lerp(from.x - half, 0f, t).coerceAtLeast(0f)
+                        val top = lerp(from.y - half, 0f, t).coerceAtLeast(0f)
+                        val right = lerp(from.x + half, size.width, t).coerceAtMost(size.width)
+                        val bottom = lerp(from.y + half, size.height, t).coerceAtMost(size.height)
+                        clipRect(left, top, right, bottom) { this@drawWithContent.drawContent() }
+                        // 창 테두리: 바깥 검은 줄 + 안쪽 밝은 줄(도톰한 95 창틀)
+                        drawRect(Color.Black, Offset(left, top), Size(right - left, bottom - top), style = Stroke(3.dp.toPx()))
+                        drawRect(Paper.copy(alpha = 0.85f), Offset(left, top), Size(right - left, bottom - top), style = Stroke(1.dp.toPx()))
+                    },
+            ) {
+                AppHost(shown, state, typing, intents, dialing = dialing)
+            }
         }
     }
 }
