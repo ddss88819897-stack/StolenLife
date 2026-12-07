@@ -153,9 +153,12 @@ object PixelArt {
         // 엔딩에서 얼굴을 맞대 보는 두 장은 얼굴이 읽혀야 해서, 낡았어도 잡음과 흠집은 덜 얹는다.
         val face = faceCrop(picture) != null
         return when (picture.era) {
-            PhotoEra.OLD -> Finish(scale = 1, rough = if (face) 0.5f else 1f, blur = 1, fade = 0.26f, wear = !face)
-            PhotoEra.FEED -> Finish(scale = 2, rough = 0.4f, blur = 2, fade = 0f, wear = false)
-            PhotoEra.RECENT, PhotoEra.THEME -> Finish(scale = 3, rough = 0.36f, blur = 1, fade = 0f, wear = false)
+            // 옛 기록: 굵은 도트에 흐림을 한 번 더 건다(얼굴을 맞대 볼 사진만 한 번).
+            PhotoEra.OLD -> Finish(scale = 1, rough = if (face) 0.5f else 1f, blur = if (face) 1 else 2, fade = 0.28f, wear = !face)
+            // 감시 카메라: 요즘 사진만큼 촘촘하고 또렷하되 잡음이 조금 더 남는다.
+            PhotoEra.FEED -> Finish(scale = 3, rough = 0.42f, blur = 1, fade = 0f, wear = false)
+            // 요즘 사진: 촘촘하고 또렷하다. 입자를 더 줄였다.
+            PhotoEra.RECENT, PhotoEra.THEME -> Finish(scale = 3, rough = 0.28f, blur = 1, fade = 0f, wear = false)
         }
     }
 
@@ -691,52 +694,323 @@ object PixelArt {
     //  203호 (웹판 roomURL)
     // ═════════════════════════════════════════════════════════════════════════
 
-    private fun paintRoom(): Bitmap {
-        val width = 120
-        val height = 160
-        val scale = 2
-        val bitmap = Bitmap.createBitmap(width * scale, height * scale, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.scale(scale.toFloat(), scale.toFloat())
+    /** 사각형만으로 그리는 도트 화판. 좌표와 크기는 도트 단위이고, 색에 투명도를 넣으면 겹쳐 칠한다. */
+    private class Dots(val width: Int, val height: Int, scale: Int) {
+        val bitmap: Bitmap = Bitmap.createBitmap(width * scale, height * scale, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap).apply { scale(scale.toFloat(), scale.toFloat()) }
         val paint = Paint()
-        fun r(color: Long, a: Number, b: Number, cw: Number, ch: Number) {
-            paint.color = color.toInt()
-            canvas.drawRect(a.toFloat(), b.toFloat(), a.toFloat() + cw.toFloat(), b.toFloat() + ch.toFloat(), paint)
-        }
-        r(0xFF18202B, 0, 0, width, 104); for (i in 0 until width step 6) r(0xFF1C2632, i, 0, 3, 104)
-        r(0xFF2B1F16, 0, 104, width, 56); for (y in 108 until height step 8) r(0xFF211810, 0, y, width, 1)
-        r(0xFF3A3A3A, 9, 16, 36, 28); r(0xFF0A1430, 11, 18, 32, 24)
-        listOf(14 to 34, 20 to 30, 27 to 36, 33 to 31, 38 to 35, 17 to 38, 30 to 39).forEach { (a, b) -> r(0xFFCFAE62, a, b, 1, 1) }
-        r(0xFF3A3A3A, 26, 18, 1, 24)
-        r(0xFF4A4F55, 87, 9, 24, 14); for (i in 0 until 5) r(0xFF202428, 89, 11 + (i * 2.4).roundToInt(), 20, 1)
-        r(0xFF6D5A3A, 7, 50, 22, 34); r(0xFF7F97A3, 9, 52, 18, 30); r(0xFFA9C0CA, 11, 54, 3, 12)
-        r(0xFF3A2416, 91, 46, 26, 60); r(0xFF4A3020, 93, 48, 22, 56); r(0xFF3A2416, 96, 52, 16, 20); r(0xFF3A2416, 96, 78, 16, 22); r(0xFFD9B44A, 111, 78, 2, 3)
-        r(0xFF5B4636, 2, 110, 52, 30); r(0xFFC9C1B2, 3, 106, 50, 22); r(0xFFE4DDD0, 5, 104, 16, 8); r(0xFF9A9284, 3, 124, 50, 4)
-        r(0xFF5A3A22, 58, 104, 36, 5); r(0xFF3E2716, 60, 109, 3, 24); r(0xFF3E2716, 89, 109, 3, 24)
-        r(0xFFEEEEEE, 63, 97, 7, 7); r(0xFFCFCFCF, 70, 99, 2, 3); r(0xFF6B4A2A, 64, 97, 5, 1); r(0xFFD8C8A0, 72, 102, 4, 2)
-        r(0xFF111111, 79, 100, 8, 4); r(0xFFB4483C, 85, 101, 1, 1); r(0xFF7A7A7A, 80, 101, 3, 2)
-        // 백열등 한 점의 빛 번짐. 원본 픽셀 아트의 일부로, 아래에서 노이즈와 함께 도트에 구워진다.
-        paint.shader = RadialGradient(
-            76f, 70f, 85f,
-            intArrayOf(0x38FFDC96, 0x80000000.toInt()),
-            floatArrayOf(4f / 85f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        paint.shader = null
 
-        val pixels = IntArray(bitmap.width * bitmap.height)
-        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        val noise = Random(203)
-        for (i in pixels.indices) {
-            val c = pixels[i]
-            val n = ((noise.nextFloat() - .5f) * 14).roundToInt()
-            val red = (((c shr 16) and 0xFF) + n).coerceIn(0, 255)
-            val green = (((c shr 8) and 0xFF) + n).coerceIn(0, 255)
-            val blue = ((c and 0xFF) + n).coerceIn(0, 255)
-            pixels[i] = (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+        fun r(color: Long, x: Number, y: Number, w: Number, h: Number) {
+            paint.color = color.toInt()
+            canvas.drawRect(x.toFloat(), y.toFloat(), x.toFloat() + w.toFloat(), y.toFloat() + h.toFloat(), paint)
         }
-        bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return bitmap
+
+        /** 3×5 도트 숫자 */
+        fun digit(value: Char, x: Int, y: Int, color: Long) {
+            val rows = DIGITS[value] ?: return
+            rows.forEachIndexed { dy, row -> row.forEachIndexed { dx, ch -> if (ch == '#') r(color, x + dx, y + dy, 1, 1) } }
+        }
+
+        /** 한 점의 불빛이 번지고 구석이 어두워진다. 그라데이션은 여기서만 쓰고, 뒤따르는 잡음과 함께 도트에 구워진다. */
+        fun glow(cx: Float, cy: Float, radius: Float, light: Int, dark: Int) {
+            paint.color = 0xFF000000.toInt()     // 직전에 칠한 색의 투명도가 그라데이션에 곱해지지 않게 한다.
+            paint.shader = RadialGradient(cx, cy, radius, intArrayOf(light, dark), floatArrayOf(0.04f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+            paint.shader = null
+        }
+
+        /** 필름처럼 고르지 않은 잡음을 도트마다 얹는다. */
+        fun grain(seed: Int, amount: Int): Bitmap {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            val noise = Random(seed)
+            for (i in pixels.indices) {
+                val c = pixels[i]
+                val n = ((noise.nextFloat() - .5f) * amount).roundToInt()
+                val red = (((c shr 16) and 0xFF) + n).coerceIn(0, 255)
+                val green = (((c shr 8) and 0xFF) + n).coerceIn(0, 255)
+                val blue = ((c and 0xFF) + n).coerceIn(0, 255)
+                pixels[i] = (0xFF shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+            bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return bitmap
+        }
+    }
+
+    private val DIGITS = mapOf(
+        '0' to listOf("###", "#.#", "#.#", "#.#", "###"),
+        '1' to listOf(".#.", "##.", ".#.", ".#.", "###"),
+        '2' to listOf("###", "..#", "###", "#..", "###"),
+        '3' to listOf("###", "..#", "###", "..#", "###"),
+        '4' to listOf("#.#", "#.#", "###", "..#", "..#"),
+        '8' to listOf("###", "#.#", "###", "#.#", "###"),
+        '9' to listOf("###", "#.#", "###", "..#", "###"),
+    )
+
+    private const val WALL = 0xFF18202B
+    private const val WALL_STRIPE = 0xFF1C2632
+    private const val WOOD = 0xFF5A3A22
+    private const val FLOOR = 0xFF382A1E
+
+    /**
+     * 파란여관 203호. 오래 닫아 둔 여관방이다: 줄무늬 벽지에 물 얼룩과 곰팡이, 멈춘 달력, 알전구 하나.
+     * 조사 지점(창문 · 환풍구 · 거울 · 문 · 침대 · 믹스커피 · OTP)의 자리는 [kr.paranos.stolenlife.data.RoomSpot] 의 비율과 맞춰져 있다.
+     */
+    private fun paintRoom(): Bitmap = Dots(120, 160, 2).run {
+        // 벽: 줄무늬 벽지에 작은 무늬, 천장 몰딩
+        r(WALL, 0, 0, 120, 104)
+        for (x in 0 until 120 step 6) r(WALL_STRIPE, x, 0, 3, 104)
+        for (y in 8 until 100 step 12) for (x in 4 until 120 step 12) r(0xFF243040, x, y, 1, 1)
+        r(0xFF10161E, 0, 0, 120, 3); r(0xFF263242, 0, 3, 120, 1)
+        // 물 얼룩: 환풍구 아래로 흘러내린 자국, 왼쪽 위 구석
+        r(0xFF141B24, 92, 23, 2, 17); r(0xFF141B24, 100, 23, 1, 23); r(0xFF141B24, 106, 23, 2, 11)
+        r(0xFF141B24, 0, 4, 8, 6); r(0xFF141B24, 0, 10, 4, 5)
+        // 곰팡이: 왼쪽 아래 구석
+        listOf(1 to 90, 3 to 94, 2 to 97, 5 to 96, 0 to 86, 4 to 91, 7 to 98, 1 to 99).forEach { (x, y) -> r(0xFF1C2E24, x, y, 2, 1) }
+        // 걸레받이와 마루
+        r(0xFF3B2A1C, 0, 100, 120, 4); r(0xFF55402C, 0, 100, 120, 1)
+        r(FLOOR, 0, 104, 120, 56)
+        for (y in 108 until 160 step 8) r(0xFF281C13, 0, y, 120, 1)
+        for (row in 0 until 7) {
+            var x = (row * 17) % 40
+            while (x < 120) {
+                r(0xFF281C13, x, 105 + row * 8, 1, 7)
+                x += 40
+            }
+        }
+
+        // 창문: 커튼 봉과 낡은 커튼, 밤바다와 월포항 불빛
+        r(0xFF4B3F52, 5, 13, 43, 2)
+        r(0xFF2E2E2E, 8, 15, 38, 30); r(0xFF3F3F3F, 9, 16, 36, 28)
+        r(0xFF0A1430, 11, 18, 32, 24); r(0xFF0D1A3A, 11, 30, 32, 6); r(0xFF071022, 11, 36, 32, 6)
+        listOf(14 to 21, 22 to 19, 31 to 23, 38 to 20, 18 to 26, 35 to 27).forEach { (x, y) -> r(0xFF9FB3D1, x, y, 1, 1) }
+        r(0xFF05080F, 11, 35, 32, 1)
+        listOf(13, 17, 21, 30, 34, 38, 41).forEach { x -> r(0xFFCFAE62, x, 34, 1, 1); r(0xFF6B5A33, x, 37, 1, 2) }
+        r(0xFF3F3F3F, 26, 18, 2, 24); r(0xFF3F3F3F, 11, 29, 32, 1)
+        r(0xFF4A4A4A, 7, 44, 40, 2); r(0xFF242424, 7, 46, 40, 1)
+        r(0xFF4C4060, 5, 15, 7, 33); r(0xFF392F49, 7, 15, 1, 33); r(0xFF392F49, 10, 15, 1, 33)
+        r(0xFF4C4060, 42, 15, 5, 13); r(0xFF392F49, 44, 15, 1, 13)
+        // 창으로 든 달빛이 바닥에 비스듬히 떨어진다(창살 그림자가 가운데를 가른다).
+
+        // 멈춘 달력
+        r(0xFF2A2A2A, 60, 16, 2, 2)
+        r(0xFFA9A396, 54, 18, 14, 19); r(0xFF7A2A2A, 54, 18, 14, 4); r(0xFF938D81, 54, 35, 14, 2)
+        for (row in 0 until 4) for (col in 0 until 5) r(0xFF6E695F, 56 + col * 2, 24 + row * 3, 1, 1)
+
+        // 알전구
+        r(0xFF0C0C0C, 70, 0, 1, 10); r(0xFF2A2A2A, 69, 10, 3, 2); r(0xFFFFE2A0, 69, 12, 3, 4); r(0xFFFFF6DA, 70, 13, 1, 2)
+
+        // 환풍구: 살과 네 귀의 나사
+        r(0xFF2A2E33, 86, 8, 26, 16); r(0xFF4A4F55, 87, 9, 24, 14)
+        for (i in 0 until 5) {
+            val y = 11 + (i * 2.4).roundToInt()
+            r(0xFF202428, 89, y, 20, 1); r(0xFF5E646B, 89, y + 1, 20, 1)
+        }
+        listOf(88 to 10, 109 to 10, 88 to 21, 109 to 21).forEach { (x, y) -> r(0xFF9AA0A8, x, y, 1, 1) }
+
+        // 거울: 고개를 돌린 형체만 비친다. 옆에 작은 선반과 양치컵
+        r(0xFF4E3E26, 6, 49, 24, 36)
+        r(0xFF6D5A3A, 7, 50, 22, 34); r(0xFF8A734A, 7, 50, 22, 1); r(0xFF8A734A, 7, 50, 1, 34)
+        r(0xFF7F97A3, 9, 52, 18, 30); r(0xFF6C8490, 9, 68, 18, 14)
+        r(0xFF4E626C, 14, 60, 8, 8); r(0xFF4E626C, 12, 68, 12, 14)
+        r(0xFFA9C0CA, 11, 54, 2, 10); r(0xFFA9C0CA, 14, 53, 1, 6)
+        r(WOOD, 33, 79, 11, 2); r(0xFF3E2716, 34, 81, 1, 2); r(0xFF3E2716, 42, 81, 1, 2)
+        r(0xFFAEB6BB, 36, 74, 4, 5); r(0xFF8E969B, 39, 74, 1, 5); r(0xFF7FA0B0, 38, 70, 1, 4)
+
+        // 문: 판 두 개, 호수 판, 문구멍, 손잡이와 열쇠 구멍. 문 아래로 복도 불빛이 샌다.
+        r(0xFF24160C, 90, 45, 28, 62)
+        r(0xFF3A2416, 91, 46, 26, 60); r(0xFF4A3020, 93, 48, 22, 56)
+        r(0xFF3A2416, 96, 55, 16, 19); r(0xFF432B1B, 97, 56, 14, 17)
+        r(0xFF3A2416, 96, 79, 16, 22); r(0xFF432B1B, 97, 80, 14, 20)
+        r(0xFFB8B1A2, 100, 49, 8, 4); listOf(101, 103, 105).forEach { x -> r(0xFF2A2A2A, x, 50, 1, 2) }
+        r(0xFF6A6A6A, 104, 54, 1, 1)
+        r(0xFFD9B44A, 111, 76, 2, 3); r(0xFF8A6E22, 111, 80, 1, 2)
+        r(0xFFC9A45A, 93, 105, 22, 1); r(0x40C9A45A, 92, 106, 24, 2)
+
+        // 침대: 머리판, 가운데가 꺼진 매트리스, 눌린 베개, 발치에 접어 둔 담요
+        r(0xFF3E2C1E, 0, 92, 3, 48); r(0xFF5B4636, 0, 92, 3, 1)
+        r(0x66000000, 4, 140, 48, 4)
+        r(0xFF5B4636, 2, 110, 52, 30)
+        r(0xFFC9C1B2, 3, 106, 50, 22)
+        r(0xFFB8B0A1, 20, 110, 16, 2); r(0xFFA8A092, 23, 112, 10, 1)
+        r(0xFFE4DDD0, 5, 104, 16, 8); r(0xFFD2CBBE, 9, 106, 7, 3); r(0xFFB5AD9E, 5, 112, 16, 1)
+        r(0xFF8E97A6, 36, 108, 17, 18); r(0xFF7A8392, 36, 108, 17, 2); r(0xFF6A7382, 41, 110, 1, 16); r(0xFF6A7382, 47, 110, 1, 16)
+        r(0xFF9A9284, 3, 124, 50, 4)
+        r(0xFF2F2218, 3, 140, 3, 5); r(0xFF2F2218, 50, 140, 3, 5)
+
+        // 창으로 든 달빛이 침대 발치의 바닥에 비스듬히 떨어진다(창살 그림자가 가운데를 가른다).
+        for (y in 146 until 159) {
+            val x = 14 + ((y - 146) * 1.1f).roundToInt()
+            r(0x346C8CB0, x, y, 11, 1); r(0x346C8CB0, x + 13, y, 11, 1)
+        }
+
+        // 탁자: 서랍 하나. 위에 종이컵 믹스커피와 스틱 봉지, OTP 토큰
+        r(0x55000000, 59, 133, 34, 3)
+        r(WOOD, 58, 104, 36, 5); r(0xFF70492B, 58, 104, 36, 1)
+        r(0xFF523520, 63, 109, 26, 6); r(0xFFD9B44A, 75, 111, 2, 1)
+        r(0xFF4A2F1B, 60, 109, 3, 24); r(0xFF4A2F1B, 89, 109, 3, 24)
+        r(0xFFEEEEEE, 63, 97, 7, 7); r(0xFFCFCFCF, 69, 98, 1, 6); r(0xFF6B4A2A, 64, 97, 5, 1)
+        r(0x66FFFFFF, 65, 94, 1, 2); r(0x44FFFFFF, 67, 92, 1, 2)
+        r(0xFFD8C8A0, 72, 102, 5, 2); r(0xFFB98F2E, 72, 102, 1, 2)
+        r(0xFF8A8A8A, 77, 101, 2, 1); r(0xFF111111, 79, 100, 8, 4); r(0xFF7A7A7A, 80, 101, 3, 2); r(0xFFB4483C, 85, 101, 1, 1)
+
+        glow(70f, 14f, 24f, 0x66FFE2A0, 0x00000000)          // 알전구 둘레의 빛무리
+        glow(70f, 16f, 150f, 0x38FFDC96, 0x74000000)
+        grain(203, 14)
+    }
+
+    /**
+     * 조사 지점을 가까이서 본 그림(80×60 도트). 방을 누르면 화면이 다가간 뒤 이 그림이 뜬다.
+     * [changed] 는 그 지점의 상태가 달라졌을 때의 그림이다:
+     *   창문 · 문  3장(포위) — 항구의 경광등, 문틈 불빛을 가린 발 그림자
+     *   환풍구     바인더를 꺼낸 뒤 — 살 뒤가 비어 있다
+     *   믹스커피    마신 뒤 — 김이 없고 컵 바닥에 테만 남았다
+     *   OTP        누른 뒤 — 숫자가 뜨고 LED 가 켜졌다
+     */
+    fun roomDetail(spot: kr.paranos.stolenlife.data.RoomSpot, changed: Boolean, focus: Int = DETAIL_SHARP): ImageBitmap =
+        cache.getOrPut("detail:${spot.name}:$changed:$focus") {
+            val sharp = paintDetail(spot, changed)
+            // 초점이 맞기 전: 같은 그림을 굵은 모자이크로 줄인다(8×6 → 16×12 → 32×24 → 원본).
+            val coarse = DETAIL_STEPS.getOrNull(focus)
+            (if (coarse == null) sharp else Bitmap.createScaledBitmap(sharp, coarse, coarse * 3 / 4, true)).asImageBitmap()
+        }
+
+    /** [roomDetail] 의 초점 단계. 0 이 가장 거칠고 [DETAIL_SHARP] 가 원본이다. */
+    const val DETAIL_SHARP = 3
+    private val DETAIL_STEPS = listOf(8, 16, 32)
+
+    private fun paintDetail(spot: kr.paranos.stolenlife.data.RoomSpot, changed: Boolean): Bitmap = Dots(80, 60, 3).run {
+        when (spot) {
+            kr.paranos.stolenlife.data.RoomSpot.WINDOW -> {
+                r(0xFF2E2E2E, 0, 0, 80, 60)
+                r(0xFF0A1430, 4, 4, 72, 52); r(0xFF0D1A3A, 4, 26, 72, 10); r(0xFF071022, 4, 38, 72, 18)
+                listOf(12 to 9, 20 to 14, 31 to 8, 45 to 12, 52 to 18, 63 to 9, 70 to 15, 26 to 20, 58 to 22).forEach { (x, y) -> r(0xFF9FB3D1, x, y, 1, 1) }
+                r(0xFFD8DCE8, 67, 8, 3, 1); r(0xFFD8DCE8, 66, 9, 2, 3); r(0xFFD8DCE8, 67, 12, 3, 1)
+                // 수평선의 섬과 등대. 3장의 밤에는 불이 꺼져 있다("오늘 밤 백로도 등대 소등").
+                r(0xFF060B18, 50, 25, 16, 1); r(0xFF060B18, 53, 24, 9, 1); r(0xFF060B18, 60, 21, 1, 3)
+                if (!changed) { r(0xFFF2D680, 60, 20, 1, 1); r(0x55F2D680, 59, 20, 3, 1) }
+                // 방파제와 배
+                r(0xFF05080F, 4, 36, 72, 2); r(0xFF05080F, 48, 34, 24, 2)
+                r(0xFF05080F, 20, 40, 11, 2); r(0xFF05080F, 25, 34, 1, 6)
+                // 항구 불빛과 물에 비친 그림자
+                listOf(8, 15, 22, 31, 38, 46, 53, 61, 68).forEach { x -> r(0xFFE2BE6A, x, 35, 2, 1); r(0xFF7A6638, x, 40, 1, 3); r(0xFF4A3F26, x, 45, 1, 2) }
+                if (changed) {
+                    r(0x40D0483C, 50, 29, 8, 8); r(0x403C6CD0, 58, 29, 8, 8)
+                    r(0xFFD0483C, 53, 32, 2, 2); r(0xFF3C6CD0, 61, 32, 2, 2)
+                    r(0xFF7A2A24, 53, 39, 2, 6); r(0xFF24407A, 61, 39, 2, 6)
+                }
+                // 창살과 유리에 비친 빛, 커튼 자락, 창턱
+                r(0xFF3F3F3F, 38, 4, 4, 52); r(0xFF3F3F3F, 4, 27, 72, 2)
+                r(0x22FFFFFF, 10, 7, 2, 15); r(0x18FFFFFF, 14, 6, 1, 10)
+                r(0xFF3A3144, 0, 0, 9, 60); r(0xFF2E2736, 3, 0, 1, 60); r(0xFF2E2736, 6, 0, 1, 60)
+                r(0xFF4A4A4A, 0, 56, 80, 4)
+            }
+
+            kr.paranos.stolenlife.data.RoomSpot.VENT -> {
+                r(WALL, 0, 0, 80, 60); for (x in 0 until 80 step 8) r(WALL_STRIPE, x, 0, 4, 60)
+                r(0xFF141B24, 22, 54, 2, 6); r(0xFF141B24, 40, 54, 1, 6); r(0xFF141B24, 57, 54, 2, 6)
+                r(0xFF2A2E33, 6, 5, 68, 50); r(0xFF4A4F55, 8, 7, 64, 46)
+                r(0xFF0C0E10, 12, 11, 56, 38)
+                if (!changed) {
+                    // 살 사이로 서류철 한 귀가 보인다.
+                    r(0xFFCFC8B8, 24, 20, 32, 24); r(0xFF8C2D2D, 24, 20, 32, 4); r(0xFF2A2A2A, 37, 18, 6, 4)
+                }
+                for (i in 0 until 6) {
+                    val y = 12 + i * 6
+                    r(0xFF5E646B, 10, y, 60, 2); r(0xFF33383D, 10, y + 2, 60, 2)
+                }
+                listOf(9 to 8, 69 to 8, 9 to 50).forEach { (x, y) -> r(0xFF9AA0A8, x, y, 2, 2) }
+                // 한 귀의 나사는 풀려서 매달려 있다.
+                r(0xFF1A1D20, 69, 50, 2, 2); r(0xFF9AA0A8, 71, 52, 2, 3)
+            }
+
+            kr.paranos.stolenlife.data.RoomSpot.MIRROR -> {
+                r(WALL, 0, 0, 80, 60); for (x in 0 until 80 step 8) r(WALL_STRIPE, x, 0, 4, 60)
+                r(0xFF4E3E26, 9, 1, 62, 58)
+                r(0xFF6D5A3A, 10, 2, 60, 56); r(0xFF8A734A, 10, 2, 60, 1); r(0xFF8A734A, 10, 2, 1, 56)
+                r(0xFF7F97A3, 14, 6, 52, 48); r(0xFF6C8490, 14, 34, 52, 20)
+                // 비친 사람: 얼굴이 없다. 고개를 돌리고 있어서.
+                r(0xFF46585F, 32, 15, 16, 17); r(0xFF3A4A50, 32, 15, 16, 5); r(0xFF46585F, 37, 32, 6, 3); r(0xFF46585F, 24, 35, 32, 19)
+                r(0x55FFFFFF, 18, 9, 3, 22); r(0x33FFFFFF, 23, 8, 1, 14)
+                listOf(50 to 12, 58 to 20, 54 to 40, 20 to 44, 61 to 47).forEach { (x, y) -> r(0xFF6C8490, x, y, 2, 1) }
+            }
+
+            kr.paranos.stolenlife.data.RoomSpot.DOOR -> {
+                r(0xFF4A3020, 0, 0, 80, 60)
+                for (x in 4 until 80 step 9) r(0xFF432B1B, x, 0, 1, 52)
+                r(0xFF3A2416, 0, 0, 80, 3)
+                // 호수 판
+                r(0xFF8A8478, 29, 5, 22, 11); r(0xFFB8B1A2, 30, 6, 20, 9)
+                digit('2', 33, 8, 0xFF2A2A2A); digit('0', 38, 8, 0xFF2A2A2A); digit('3', 43, 8, 0xFF2A2A2A)
+                // 문구멍, 손잡이, 열쇠 구멍
+                r(0xFF1A1A1A, 39, 21, 3, 3); r(0xFF6A6A6A, 40, 22, 1, 1)
+                r(0xFF8A6E22, 55, 29, 10, 10); r(0xFFD9B44A, 56, 30, 8, 8); r(0xFFF2D680, 57, 31, 3, 2)
+                r(0xFF1A1208, 59, 43, 2, 2); r(0xFF1A1208, 59, 45, 1, 3)
+                // 문 아래: 복도 불빛
+                r(0xFF24160C, 0, 52, 80, 2); r(0xFFE2BE6A, 0, 54, 80, 2); r(FLOOR, 0, 56, 80, 4); r(0x44E2BE6A, 0, 56, 80, 2)
+                if (changed) {
+                    // 누군가 문 앞에 서 있다. 불빛이 두 군데 끊긴다.
+                    r(0xFF1A1208, 22, 54, 10, 2); r(0xFF1A1208, 37, 54, 10, 2)
+                    r(FLOOR, 22, 56, 10, 2); r(FLOOR, 37, 56, 10, 2)
+                }
+            }
+
+            kr.paranos.stolenlife.data.RoomSpot.BED -> {
+                r(WALL, 0, 0, 80, 14); for (x in 0 until 80 step 8) r(WALL_STRIPE, x, 0, 4, 14)
+                r(0xFF3E2C1E, 0, 2, 6, 54); r(0xFF5B4636, 0, 2, 6, 1)
+                r(0xFFC9C1B2, 4, 16, 76, 32)
+                // 스프링이 꺼져서 가운데가 주저앉았다.
+                r(0xFFB8B0A1, 24, 24, 32, 5); r(0xFFA8A092, 30, 29, 20, 3); r(0xFF9A9284, 36, 32, 9, 2)
+                for (y in 20 until 46 step 8) for (x in 12 until 52 step 10) r(0xFF8E8678, x, y, 1, 1)
+                r(0xFF6A6A6A, 41, 29, 1, 3)
+                // 눌린 베개
+                r(0xFFE4DDD0, 6, 10, 26, 15); r(0xFFD2CBBE, 13, 15, 12, 6); r(0xFFB5AD9E, 6, 25, 26, 1)
+                // 발치에 접어 둔 담요
+                r(0xFF8E97A6, 56, 18, 24, 30); r(0xFF7A8392, 56, 18, 24, 3); r(0xFF6A7382, 63, 21, 1, 27); r(0xFF6A7382, 71, 21, 1, 27)
+                r(0xFF5B4636, 0, 48, 80, 8); r(FLOOR, 0, 56, 80, 4)
+            }
+
+            kr.paranos.stolenlife.data.RoomSpot.COFFEE -> {
+                r(WOOD, 0, 0, 80, 60); listOf(9, 23, 38, 51).forEach { y -> r(0xFF4E321D, 0, y, 80, 1) }
+                r(0x55000000, 30, 44, 22, 3)
+                r(0xFFEEEEEE, 26, 14, 24, 30); r(0xFFCFCFCF, 46, 14, 4, 30); r(0xFFFFFFFF, 26, 14, 24, 2)
+                if (changed) {
+                    r(0xFFD8D2C6, 28, 16, 20, 5); r(0xFF6B4A2A, 28, 20, 20, 1)
+                } else {
+                    r(0xFF6B4A2A, 28, 16, 20, 5); r(0xFF8A6240, 30, 17, 6, 1)
+                    r(0x66FFFFFF, 33, 6, 2, 6); r(0x44FFFFFF, 38, 2, 2, 8); r(0x55FFFFFF, 43, 7, 2, 5)
+                }
+                for (y in 16 until 44) {
+                    val inset = (y - 14) / 9
+                    r(WOOD, 26, y, inset, 1); r(WOOD, 50 - inset, y, inset, 1)
+                }
+                // 뜯은 스틱 봉지와 쏟은 설탕, 젓는 막대
+                r(0xFFE0C23A, 54, 30, 20, 7); r(0xFFB98F2E, 54, 30, 4, 7); r(0xFF8C2D2D, 60, 32, 10, 1); r(0xFF8C2D2D, 60, 34, 6, 1)
+                listOf(52 to 40, 55 to 42, 51 to 43, 57 to 39).forEach { (x, y) -> r(0xFFEFE8D8, x, y, 1, 1) }
+                r(0xFFB8B1A2, 12, 28, 2, 24)
+            }
+
+            kr.paranos.stolenlife.data.RoomSpot.OTP -> {
+                r(WOOD, 0, 0, 80, 60); listOf(9, 23, 38, 51).forEach { y -> r(0xFF4E321D, 0, y, 80, 1) }
+                // 열쇠고리
+                r(0xFF9A9A9A, 4, 26, 16, 2); r(0xFF9A9A9A, 4, 26, 2, 14); r(0xFF9A9A9A, 4, 38, 16, 2); r(0xFF9A9A9A, 18, 26, 2, 5)
+                r(0x55000000, 20, 42, 46, 3)
+                r(0xFF161616, 18, 16, 46, 26); r(0xFF2A2A2A, 18, 16, 46, 2)
+                // 액정
+                r(0xFF8FA78F, 22, 20, 28, 11)
+                if (changed) {
+                    "482019".forEachIndexed { i, ch -> digit(ch, 24 + i * 4 + (if (i >= 3) 1 else 0), 23, 0xFF1F2B1F) }
+                } else {
+                    for (i in 0 until 6) r(0xFF4E5E4E, 24 + i * 4 + (if (i >= 3) 1 else 0), 25, 3, 1)
+                }
+                r(0xFF4A4A4A, 22, 34, 16, 1); r(0xFF4A4A4A, 22, 37, 10, 1)
+                // 버튼과 LED
+                r(0xFF3A3A3A, 53, 20, 9, 9); r(0xFF5A5A5A, 54, 21, 7, 7)
+                r(if (changed) 0xFFE0483C else 0xFF4A1C18, 56, 34, 3, 3)
+                if (changed) r(0x55E0483C, 54, 32, 7, 7)
+            }
+        }
+        glow(40f, 26f, 66f, 0x1CFFDC96, 0x58000000)
+        grain(203 + spot.ordinal * 31 + (if (changed) 7 else 0), 12)
     }
 }

@@ -5,13 +5,24 @@ import kotlinx.coroutines.Job
 import androidx.compose.runtime.rememberCoroutineScope
 import kr.paranos.stolenlife.ui.components.LocalCalmScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -97,72 +108,260 @@ private fun GameState.spotState(spot: RoomSpot): SpotState {
     }
 }
 
+/** 그 지점의 그림이 달라진 상태인가. [PixelArt.roomDetail] 의 changed 와 같은 뜻이다. */
+private fun GameState.spotChanged(spot: RoomSpot): Boolean = when (spot) {
+    RoomSpot.WINDOW, RoomSpot.DOOR -> chapter >= 3
+    RoomSpot.VENT -> binderFound
+    RoomSpot.COFFEE -> coffeeAt != null
+    RoomSpot.OTP -> otpPressed
+    RoomSpot.MIRROR, RoomSpot.BED -> false
+}
+
+/** 조사하면 문서나 창이 화면을 덮는 지점인가. 그렇다면 가까이 본 그림을 한 박자 보여 준 뒤에 연다. */
+private fun GameState.spotOpensWindow(spot: RoomSpot): Boolean = when (spot) {
+    RoomSpot.COFFEE, RoomSpot.VENT -> true
+    RoomSpot.MIRROR -> chapter >= 3
+    RoomSpot.OTP -> LockId.VAULT in unlocked && !otpPressed
+    RoomSpot.DOOR, RoomSpot.WINDOW, RoomSpot.BED -> false
+}
+
+/**
+ * 들여다보기 한 번의 진행 상태.
+ *   lock   조준 표시가 지점을 잡는다 (0 → 1)
+ *   push   화면이 지점으로 다가간다 (0 → 1)
+ *   focus  가까이 본 그림의 초점 단계 ([LOOK_HIDDEN] = 아직 없음, [PixelArt.DETAIL_SHARP] = 선명)
+ *   drift  보고 있는 동안 아주 천천히 더 다가간다 (0 → 1)
+ */
+private class Look {
+    var spot by mutableStateOf<RoomSpot?>(null)
+    var focus by mutableIntStateOf(LOOK_HIDDEN)
+    val lock = Animatable(0f)
+    val push = Animatable(0f)
+    val drift = Animatable(0f)
+    var fired = false
+    var job: Job? = null
+}
+
 /** 파란여관 203호: 방 그림 위 `[ + ]` 조사 지점 + 아래 조사 목록 + 읽은 기록 */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun RoomContent(state: GameState, intents: GameIntents) {
-    // 조사: 누른 자리로 화면이 다가갔다가(약 2배) 잠시 뒤 물러난다. 독백만 바뀌던 것을 '들여다보는' 동작으로 만든다.
-    // '화면 효과 줄이기'에서는 다가가지 않는다.
+    // 조사는 '들여다보는' 동작이다:
+    //   조준 표시가 지점을 잡는다 → 화면이 그쪽으로 다가간다 → 그 물건을 가까이서 본 그림이 초점이 맞으며 뜬다
+    //   → 독백(또는 기록 문서) → 화면을 누르거나 잠시 두면 물러난다.
+    // '화면 효과 줄이기'에서는 움직이지 않고 가까이 본 그림만 바로 뜬다.
     val calm = LocalCalmScreen.current
-    var focus by remember { mutableStateOf<RoomSpot?>(null) }
-    var lastFocus by remember { mutableStateOf(RoomSpot.entries.first()) }
-    val zoom by animateFloatAsState(
-        targetValue = if (focus != null) 1f else 0f,
-        animationSpec = tween(if (focus != null) ROOM_APPROACH_MS.toInt() else 260, easing = RoomEase),
-        label = "roomZoom",
-    )
-    LaunchedEffect(focus) {
-        if (focus != null) {
-            delay(ROOM_FOCUS_MS)
-            focus = null
+    val scope = rememberCoroutineScope()
+    val look = remember { Look() }
+    val picture = remember { BringIntoViewRequester() }
+    val current by rememberUpdatedState(state)
+
+    fun fire(spot: RoomSpot) {
+        if (look.fired) return
+        look.fired = true
+        intents.inspect(spot)
+    }
+
+    suspend fun leave() {
+        if (!calm) {
+            for (step in PixelArt.DETAIL_SHARP - 1 downTo 1) {
+                look.focus = step
+                delay(LOOK_BLUR_MS)
+            }
+        }
+        look.focus = LOOK_HIDDEN
+        if (calm) {
+            look.push.snapTo(0f)
+            look.lock.snapTo(0f)
+        } else {
+            coroutineScope {
+                launch { look.lock.animateTo(0f, tween(LOOK_PULL_MS, easing = LinearEasing)) }
+                look.push.animateTo(0f, tween(LOOK_PULL_MS, easing = LookPullEase))
+            }
+        }
+        look.drift.snapTo(0f)
+        look.spot = null
+    }
+
+    suspend fun hold() {
+        if (calm) delay(LOOK_HOLD_MS) else look.drift.animateTo(1f, tween(LOOK_HOLD_MS.toInt(), easing = LinearEasing))
+        leave()
+    }
+
+    val inspect: (RoomSpot) -> Unit = { spot ->
+        look.job?.cancel()
+        look.job = scope.launch {
+            launch { picture.bringIntoView() }      // 목록에서 눌렀을 때도 그림이 보이게 끌어올린다.
+            look.focus = LOOK_HIDDEN
+            look.lock.snapTo(0f)
+            look.push.snapTo(0f)
+            look.drift.snapTo(0f)
+            look.fired = false
+            look.spot = spot
+            val opens = current.spotOpensWindow(spot)
+            if (calm) {
+                look.lock.snapTo(1f)
+                look.push.snapTo(1f)
+                look.focus = PixelArt.DETAIL_SHARP
+                fire(spot)
+            } else {
+                look.lock.animateTo(1f, tween(LOOK_LOCK_MS, easing = LookLockEase))
+                look.push.animateTo(1f, tween(LOOK_PUSH_MS, easing = LookPushEase))
+                for (step in 0..PixelArt.DETAIL_SHARP) {
+                    look.focus = step
+                    // 말만 하는 지점은 그림이 뜨는 순간 말하기 시작한다.
+                    if (step == 0 && !opens) fire(spot)
+                    delay(LOOK_FOCUS_MS)
+                }
+                if (opens) {
+                    delay(LOOK_BEAT_MS)
+                    fire(spot)
+                }
+            }
+            hold()
         }
     }
-    // 먼저 다가가고, 다 다가간 뒤에 조사 결과(독백 · 기록 문서)가 나온다.
-    val scope = rememberCoroutineScope()
-    var approach by remember { mutableStateOf<Job?>(null) }
-    val inspect: (RoomSpot) -> Unit = { spot ->
-        if (calm) {
-            intents.inspect(spot)
-        } else {
-            approach?.cancel()
-            lastFocus = spot
-            focus = spot
-            approach = scope.launch {
-                delay(ROOM_APPROACH_MS)
-                intents.inspect(spot)
+
+    // 보고 있는 화면을 누르면: 아직 다가가는 중이면 곧장 다 보여 주고, 다 본 뒤라면 물러난다.
+    val tapPicture: () -> Unit = {
+        val spot = look.spot
+        if (spot != null) {
+            look.job?.cancel()
+            look.job = scope.launch {
+                if (!look.fired) {
+                    look.lock.snapTo(1f)
+                    look.push.snapTo(1f)
+                    look.focus = PixelArt.DETAIL_SHARP
+                    fire(spot)
+                    hold()
+                } else {
+                    leave()
+                }
             }
         }
     }
+
     Column(Modifier.fillMaxWidth()) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)
+                .bringIntoViewRequester(picture)
                 .edge(ROOM_RULE, 1.dp, Side.BOTTOM)
                 .clipToBounds(),
         ) {
             val width = maxWidth
             val height = maxHeight
+            val spot = look.spot
+            // 다가갈 자리: 가까이 본 그림이 놓일 4:3 틀(가운데, 좌우 4% 여백)
+            val frameWidth = width * LOOK_FRAME
+            val frameHeight = frameWidth * 3f / 4f
+            val frameLeft = (width - frameWidth) / 2f
+            val frameTop = (height - frameHeight) / 2f
+
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        transformOrigin = TransformOrigin(
-                            (lastFocus.leftPct + lastFocus.widthPct / 2f) / 100f,
-                            (lastFocus.topPct + lastFocus.heightPct / 2f) / 100f,
-                        )
-                        scaleX = 1f + ROOM_ZOOM * zoom
-                        scaleY = scaleX
+                        val target = look.spot ?: return@graphicsLayer
+                        val t = look.push.value
+                        if (t <= 0f) return@graphicsLayer
+                        val spotWidth = size.width * target.widthPct / 100f
+                        val spotHeight = size.height * target.heightPct / 100f
+                        val spotX = size.width * target.leftPct / 100f + spotWidth / 2f
+                        val spotY = size.height * target.topPct / 100f + spotHeight / 2f
+                        // 지점이 틀 안에 들어차는 배율(너무 크게는 가지 않는다).
+                        val fit = minOf(frameWidth.toPx() / spotWidth, frameHeight.toPx() / spotHeight).coerceIn(1.6f, LOOK_ZOOM_MAX)
+                        val zoom = 1f + (fit - 1f) * t
+                        transformOrigin = TransformOrigin(0f, 0f)
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = spotX + (size.width / 2f - spotX) * t - zoom * spotX
+                        translationY = spotY + (size.height / 2f - spotY) * t - zoom * spotY
                     },
             ) {
                 PixelImage(PixelArt.room(), Modifier.fillMaxSize())
                 if (state.chapter >= 3) Siren(width, height)
-                // 다가가 있는 동안에는 [ + ] 표식을 거둔다.
-                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - zoom }) {
-                    RoomSpot.entries.forEach { spot ->
-                        Hotspot(spot, state.spotState(spot), width, height) { inspect(spot) }
+                // 들여다보는 동안에는 [ + ] 표식을 거둔다.
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = 1f - look.lock.value }) {
+                    RoomSpot.entries.forEach { each ->
+                        Hotspot(each, state.spotState(each), width, height) { inspect(each) }
                     }
                 }
+            }
+
+            if (spot != null) {
+                val hot = state.spotState(spot) == SpotState.HOT
+                val mark = if (hot) Gold else RoomTone.Marker
+                // 주변을 어둡게 누르고, 조준 표시(네 귀의 꺾쇠)가 지점에서 틀로 벌어진다.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            val lock = look.lock.value
+                            val t = look.push.value
+                            val spotLeft = size.width * spot.leftPct / 100f
+                            val spotTop = size.height * spot.topPct / 100f
+                            val spotWidth = size.width * spot.widthPct / 100f
+                            val spotHeight = size.height * spot.heightPct / 100f
+                            // 잡을 때는 조금 바깥에서 조여 든다.
+                            val slack = (1f - lock) * 14.dp.toPx()
+                            val left = spotLeft + (frameLeft.toPx() - spotLeft) * t - slack
+                            val top = spotTop + (frameTop.toPx() - spotTop) * t - slack
+                            val right = spotLeft + spotWidth + (frameLeft.toPx() + frameWidth.toPx() - spotLeft - spotWidth) * t + slack
+                            val bottom = spotTop + spotHeight + (frameTop.toPx() + frameHeight.toPx() - spotTop - spotHeight) * t + slack
+                            clipRect(left, top, right, bottom, ClipOp.Difference) {
+                                drawRect(Color.Black.copy(alpha = LOOK_DIM * maxOf(t, lock * 0.35f)))
+                            }
+                            val arm = 9.dp.toPx()
+                            val thick = 2.dp.toPx()
+                            val gap = 3.dp.toPx()
+                            val color = mark.copy(alpha = lock)
+                            listOf(left - gap to top - gap, right + gap to top - gap, left - gap to bottom + gap, right + gap to bottom + gap).forEachIndexed { i, (x, y) ->
+                                val sx = if (i % 2 == 0) 1f else -1f
+                                val sy = if (i < 2) 1f else -1f
+                                drawRect(color, Offset(if (sx > 0) x else x - arm, if (sy > 0) y else y - thick), Size(arm, thick))
+                                drawRect(color, Offset(if (sx > 0) x else x - thick, if (sy > 0) y else y - arm), Size(thick, arm))
+                            }
+                        },
+                )
+                if (look.focus != LOOK_HIDDEN) {
+                    Box(Modifier.offset(frameLeft, frameTop).size(frameWidth, frameHeight).clipToBounds()) {
+                        PixelImage(
+                            bitmap = PixelArt.roomDetail(spot, state.spotChanged(spot), look.focus),
+                            modifier = Modifier.fillMaxSize().graphicsLayer {
+                                val drift = 1f + LOOK_DRIFT * look.drift.value
+                                scaleX = drift
+                                scaleY = drift
+                            },
+                        )
+                        // 3장의 창밖: 경광등이 유리를 번갈아 물들인다.
+                        if (spot == RoomSpot.WINDOW && state.chapter >= 3 && !calm) {
+                            val red = blinkAlpha(1200, low = 0f)
+                            Box(Modifier.fillMaxSize().background(if (red > 0.5f) RoomTone.SirenRed else RoomTone.SirenBlue))
+                        }
+                    }
+                    if (look.focus == PixelArt.DETAIL_SHARP) {
+                        val type = StolenTheme.type
+                        BasicText(
+                            text = stringResource(R.string.room_look_label, spot.label),
+                            style = type.ui.copy(fontSize = ems(.7f), letterSpacing = 0.1.em, color = mark),
+                            modifier = Modifier.offset(frameLeft, frameTop - emDp(1.5f)),
+                        )
+                        BasicText(
+                            text = stringResource(R.string.room_look_back),
+                            style = type.ui.copy(fontSize = ems(.56f), letterSpacing = 0.06.em, color = RoomTone.MarkerName),
+                            modifier = Modifier.align(Alignment.TopEnd).offset(x = -frameLeft, y = frameTop + frameHeight + emDp(.6f)),
+                        )
+                    }
+                }
+                // 들여다보는 동안 그림 전체가 '물러나기' 단추가 된다.
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .semantics { contentDescription = spot.label }
+                        .clickable(remember { MutableInteractionSource() }, indication = null, onClick = tapPicture),
+                )
             }
         }
         Column(Modifier.padding(start = emDp(.9f), end = emDp(.9f), top = emDp(.7f), bottom = emDp(1.2f))) {
@@ -180,10 +379,21 @@ fun RoomContent(state: GameState, intents: GameIntents) {
     }
 }
 
-private const val ROOM_ZOOM = 1.1f
-private const val ROOM_APPROACH_MS = 380L
-private const val ROOM_FOCUS_MS = 2_400L
-private val RoomEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+private const val LOOK_HIDDEN = -1
+private const val LOOK_FRAME = 0.92f
+private const val LOOK_ZOOM_MAX = 3.4f
+private const val LOOK_DIM = 0.78f
+private const val LOOK_DRIFT = 0.06f
+private const val LOOK_LOCK_MS = 150
+private const val LOOK_PUSH_MS = 420
+private const val LOOK_FOCUS_MS = 75L
+private const val LOOK_BEAT_MS = 380L
+private const val LOOK_HOLD_MS = 4_200L
+private const val LOOK_BLUR_MS = 45L
+private const val LOOK_PULL_MS = 300
+private val LookLockEase = CubicBezierEasing(0.2f, 0.9f, 0.3f, 1f)
+private val LookPushEase = CubicBezierEasing(0.55f, 0f, 0.15f, 1f)
+private val LookPullEase = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
 @Composable
 private fun Heading(text: String) {

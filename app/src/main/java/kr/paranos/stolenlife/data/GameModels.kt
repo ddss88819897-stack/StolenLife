@@ -209,9 +209,10 @@ enum class Reaction {
 /**
  * 사진이 찍힌 때. 오래된 사진일수록 해상도가 낮고 색이 바랬다 — 사진만 봐도 언제 것인지 짐작이 가게 한다.
  *   THEME   홈 배경화면(사진이 아니라 폰 테마)
- *   OLD     1998~2005년: 필름 사진 · 스캔본. 도트가 굵고, 바래고, 먼지와 긁힘이 있다.
- *   RECENT  2021~2026년: 요즘 폰카. 세 배 촘촘하고 입자가 곱다.
- *   FEED    감시 카메라 화면. 그 사이 어디쯤의 해상도에 잡음.
+ *   OLD     1998~2006년의 기록과 화질이 떨어진 사진: 낭독 부스, 진료기록 스캔, 등대, 섬, 단체 사진, 계약서.
+ *           도트가 굵고 흐리며, 바래고, 먼지와 긁힘이 있다.
+ *   RECENT  2026년 사진: 기념식, 음식, 물고기 등. 세 배 촘촘하고 또렷하며 입자가 곱다.
+ *   FEED    2026년의 감시 카메라 화면. 최근 사진만큼 또렷하지만 화면 잡음이 조금 남는다.
  */
 enum class PhotoEra { THEME, OLD, RECENT, FEED }
 
@@ -223,7 +224,7 @@ enum class Picture(
     val era: PhotoEra = PhotoEra.RECENT,
 ) {
     WALL(120, 214, 0xFF2F5A42, 0xFF070A08, PhotoEra.THEME),
-    CONTRACT(192, 144),                                     // 2026.10 오병철이 올린 계약서 사진
+    CONTRACT(192, 144, era = PhotoEra.OLD),                 // 계약서 사진. '첨부 사진 · 화질 저하'라서 낡은 쪽으로 마감한다
     FISH(192, 144),                                         // 2026.09 낚시
     LIGHT(192, 192, era = PhotoEra.OLD),                    // 불타기 전의 백로도 등대(1998년 이전)
     COFFEE(192, 144),
@@ -233,9 +234,9 @@ enum class Picture(
     RADIO(144, 144, 0xFFD8BC8E, 0xFF17100A, PhotoEra.OLD),  // 2005.04 라디오 부스
     CCTV(144, 144, 0xFF93B89C, 0xFF08110B, PhotoEra.FEED),
     SCAN(192, 160, era = PhotoEra.OLD),                     // 1998.02 진료기록 스캔
-    GROUP(192, 128),                                        // 2021.06
+    GROUP(192, 128, era = PhotoEra.OLD),                    // 오래된 단체 사진
     FOOD(192, 192),
-    ISLAND(192, 192),
+    ISLAND(192, 192, era = PhotoEra.OLD),                   // 백로도의 옛 사진
     HARBOR(192, 128),
 }
 
