@@ -24,7 +24,8 @@ object GameRepository {
             chapterTwoDocuments() +
             chapterThreeDocuments() +
             paranDocuments() +
-            searchDummies()
+            searchDummies() +
+            decoyDocuments()
         ).associateBy { it.id }
 
     fun document(id: DocId): Document = documents.getValue(id)
@@ -687,7 +688,7 @@ object GameRepository {
     //  SNS 프로필 (11건)
     // ═════════════════════════════════════════════════════════════════════════
 
-    val profiles: Map<ProfileId, Profile> = (facebookProfiles() + instaProfiles()).associateBy { it.id }
+    val profiles: Map<ProfileId, Profile> = (facebookProfiles() + instaProfiles() + decoyProfiles()).associateBy { it.id }
 
     fun profile(id: ProfileId): Profile = profiles.getValue(id)
 
@@ -881,36 +882,52 @@ object GameRepository {
     private fun people(vararg ids: ProfileId): Branch<List<SearchHit>> =
         Branch.Fixed(ids.map { SearchHit.Person(it) })
 
+    /*
+     * 검색표. 진짜 단서는 동명이인 · 광고 · 동네 소식 사이에 섞여 나오고, 대개 목록의 둘째~넷째 자리에 있다
+     * (맨 위만 눌러서는 풀리지 않게). 곁가지 문서와 계정은 DecoyContent.kt 에 있다.
+     */
     val search: Map<AppId, Map<Chip, Branch<List<SearchHit>>>> = mapOf(
         AppId.WEB to mapOf(
-            Chip.HAESONG_0419 to docs(DocId.NOTICE, DocId.D_HOE, DocId.D_419, DocId.D_SPAM_SILVER),
-            Chip.OH_BYEONGCHEOL to docs(DocId.NOTICE, DocId.D_OH_NEWS),
-            Chip.WOLPO_EUP to docs(DocId.D_WOLPO_TOUR, DocId.D_HOE),
-            Chip.WOLPO_SUSAN to docs(DocId.D_WOLPOSUSAN),
-            Chip.MUJEOK_FOUNDATION to docs(DocId.FOUNDATION, DocId.D_FOUND_JOB),
-            Chip.KANG_MINWOO to docs(DocId.WIKI_KANG, DocId.D_DDUK, DocId.D_WRECK),
-            Chip.MUJEOK_NOVEL to docs(DocId.RADIO_2005, DocId.SOYUN_NEWS, DocId.D_BOOK_REVIEW),
-            Chip.PARANNURI to docs(DocId.D_PARAN_INFO),
-            Chip.GAPYEONG_CRASH to docs(DocId.GAPYEONG),
-            Chip.DATE_2006_11_03 to docs(DocId.GAPYEONG),
-            Chip.SEO_HARIN to docs(DocId.D_HARIN_GALLERY),
-            Chip.HAN_SOYUN to docs(DocId.SOYUN_NEWS, DocId.CY_SOYUN),
-            Chip.LIGHTHOUSE_KEEPER to docs(DocId.D_LIGHTHOUSE_JOB),
-            Chip.BAEKRODO to docs(DocId.BURN_BLOG, DocId.D_BAEKRO_FISH, DocId.D_SCHOLAR),
+            Chip.HAESONG_0419 to docs(DocId.D_PINE, DocId.NOTICE, DocId.D_HOE, DocId.D_BUS_0419, DocId.D_419, DocId.D_HAESONG_SCHOOL, DocId.D_SPAM_SILVER, DocId.D_HAESONG_PENSION),
+            Chip.OH_BYEONGCHEOL to docs(DocId.D_OH_CLINIC, DocId.D_OH_FISHING, DocId.NOTICE, DocId.D_OH_SURNAME, DocId.D_OH_NEWS, DocId.D_OH_QNA),
+            Chip.WOLPO_EUP to docs(DocId.D_WOLPO_WEATHER, DocId.D_WOLPO_TOUR, DocId.D_WOLPO_BUS, DocId.D_HOE, DocId.D_WOLPO_NOTICE, DocId.D_WOLPO_MARKET, DocId.D_WOLPO_ESTATE, DocId.D_KEEPER_CAFE, DocId.D_BAEKRO_FERRY),
+            Chip.WOLPO_SUSAN to docs(DocId.D_SUSAN_POHANG, DocId.D_SUSAN_PRICE, DocId.D_WOLPOSUSAN, DocId.D_SUSAN_JOB, DocId.D_SUSAN_RENT, DocId.D_OH_FISHING),
+            Chip.MUJEOK_FOUNDATION to docs(DocId.D_FOUND_TKD, DocId.D_FOUND_GRANT, DocId.FOUNDATION, DocId.D_FOUND_JOB, DocId.D_FOUND_COLUMN, DocId.D_FOUND_DONATE, DocId.D_KANG_QUOTES),
+            Chip.KANG_MINWOO to docs(DocId.D_KANG_YOUTH, DocId.D_DDUK, DocId.WIKI_KANG, DocId.D_KANG_QUOTES, DocId.D_WRECK, DocId.D_KANG_SIGNING, DocId.D_KANG_DENTAL, DocId.D_KANG_FANCAFE, DocId.D_NOVEL_MOVIE),
+            Chip.MUJEOK_NOVEL to docs(DocId.D_NOVEL_DICT, DocId.D_BOOK_REVIEW, DocId.D_NOVEL_REPORT, DocId.RADIO_2005, DocId.D_NOVEL_USED, DocId.SOYUN_NEWS, DocId.D_NOVEL_MOVIE, DocId.D_NOVEL_EXAM),
+            Chip.PARANNURI to docs(DocId.D_PARAN_MEMORY, DocId.D_PARAN_INFO, DocId.D_PARAN_HOWTO, DocId.D_PARAN_REUNION, DocId.D_PARAN_MODEM),
+            Chip.GAPYEONG_CRASH to docs(DocId.D_GAPYEONG_ROAD, DocId.D_GAPYEONG_PENSION, DocId.GAPYEONG, DocId.D_GAPYEONG_STATS, DocId.D_DATE_HISTORY),
+            Chip.DATE_2006_11_03 to docs(DocId.D_DATE_HISTORY, DocId.D_DATE_WEATHER, DocId.GAPYEONG, DocId.D_DATE_PAPER, DocId.D_GAPYEONG_STATS),
+            Chip.DATE_1998_05_11 to docs(DocId.D_DATE98_HISTORY, DocId.D_DATE98_RANK),
+            Chip.SEO_HARIN to docs(DocId.D_HARIN_ANNOUNCER, DocId.D_HARIN_GALLERY, DocId.D_HARIN_REVIEW, DocId.D_HARIN_ACADEMY),
+            Chip.HAN_SOYUN to docs(DocId.D_SOYUN_PIANO, DocId.SOYUN_NEWS, DocId.D_SOYUN_WEBTOON, DocId.CY_SOYUN, DocId.D_SOYUN_FIND),
+            Chip.LIGHTHOUSE_KEEPER to docs(DocId.D_KEEPER_WIKI, DocId.D_KEEPER_CAFE, DocId.D_LIGHTHOUSE_JOB, DocId.D_KEEPER_SONG, DocId.D_KEEPER_ID, DocId.D_PARAN_REUNION),
+            Chip.BAEKRODO to docs(DocId.D_BAEKRO_FERRY, DocId.D_BAEKRO_BIRD, DocId.BURN_BLOG, DocId.D_BAEKRO_FISH, DocId.D_BAEKRO_MINBAK, DocId.D_SCHOLAR, DocId.D_BAEKRO_PETITION),
             Chip.PARK_TAESEONG to Branch.If(
                 Cond.ChapterAtLeast(3),
-                then = listOf(SearchHit.Doc(DocId.NEWS_PARK), SearchHit.Doc(DocId.D_PARK_AWARD)),
-                otherwise = listOf(SearchHit.Doc(DocId.D_PARK_AWARD)),
+                then = listOf(DocId.D_PARK_TAX, DocId.NEWS_PARK, DocId.D_PARK_AWARD, DocId.D_PARK_COLUMN, DocId.D_PARK_SOCCER).map { SearchHit.Doc(it) },
+                otherwise = listOf(DocId.D_PARK_TAX, DocId.D_PARK_AWARD, DocId.D_PARK_COLUMN, DocId.D_PARK_SOCCER).map { SearchHit.Doc(it) },
             ),
-            Chip.LIGHTHOUSE_1998 to docs(DocId.D_LH_WEB),
+            Chip.LIGHTHOUSE_1998 to docs(DocId.D_LH_CACHE, DocId.D_LH_WEB, DocId.D_LH_WHOIS),
+            Chip.MW419 to docs(DocId.D_MW_PART, DocId.D_MW_ID, DocId.D_PARAN_REUNION, DocId.D_MW_GAME),
+            Chip.VAULT95 to docs(DocId.D_VAULT_SHOP, DocId.D_VAULT_PRODUCT, DocId.D_VAULT_QNA),
         ),
         AppId.INSTA to mapOf(
-            Chip.SEO_HARIN to people(ProfileId.IP_HARIN),
-            Chip.KANG_MINWOO to people(ProfileId.IP_KANG, ProfileId.IP_DDUK),
-            Chip.MUJEOK_FOUNDATION to people(ProfileId.IP_KANG),
-            Chip.OH_BYEONGCHEOL to people(ProfileId.IP_OH),
-            Chip.BAEKRODO to people(ProfileId.IP_BAEKRO),
+            Chip.SEO_HARIN to people(ProfileId.IPX_HARIN_CAFE, ProfileId.IP_HARIN, ProfileId.IPX_HARIN_FAN),
+            Chip.KANG_MINWOO to people(ProfileId.IPX_KANG_READERS, ProfileId.IP_KANG, ProfileId.IP_DDUK, ProfileId.IPX_KANG_PT, ProfileId.IPX_TAG_MUJEOK),
+            Chip.MUJEOK_FOUNDATION to people(ProfileId.IPX_FOUNDATION, ProfileId.IP_KANG),
+            Chip.MUJEOK_NOVEL to people(ProfileId.IPX_TAG_MUJEOK, ProfileId.IPX_KANG_READERS),
+            Chip.OH_BYEONGCHEOL to people(ProfileId.IPX_OH_GOLF, ProfileId.IP_OH),
+            Chip.BAEKRODO to people(ProfileId.IPX_BAEKRO_MINBAK, ProfileId.IP_BAEKRO, ProfileId.IPX_BAEKRO_BIRD),
+            Chip.WOLPO_EUP to people(ProfileId.IPX_TAG_WOLPO, ProfileId.IPX_WOLPO_DAILY),
+            Chip.WOLPO_SUSAN to people(ProfileId.IPX_SUSAN, ProfileId.IP_OH),
+            Chip.HAN_SOYUN to people(ProfileId.IPX_SOYUN_PIANO),
+            Chip.PARK_TAESEONG to people(ProfileId.IPX_PARK_RUN),
+            Chip.HAESONG_0419 to people(ProfileId.IPX_TAG_HAESONG),
+            Chip.PARANNURI to people(ProfileId.IPX_RETRO),
+            Chip.GAPYEONG_CRASH to people(ProfileId.IPX_GAPYEONG),
             Chip.LIGHTHOUSE_1998 to people(ProfileId.IP_LH),
+            // 필터가 걸려 있는 동안에는 이 이름으로 아무것도 나오지 않는다.
             Chip.LIGHTHOUSE_KEEPER to Branch.If(
                 Cond.ProxyOff,
                 then = listOf(SearchHit.Person(ProfileId.IP_LH)),
@@ -918,13 +935,18 @@ object GameRepository {
             ),
         ),
         AppId.FACEBOOK to mapOf(
-            Chip.OH_BYEONGCHEOL to people(ProfileId.FB_OH),
-            Chip.WOLPO_SUSAN to people(ProfileId.FB_OH),
-            Chip.KANG_MINWOO to people(ProfileId.FB_KANG),
-            Chip.MUJEOK_FOUNDATION to people(ProfileId.FB_KANG),
-            Chip.WOLPO_EUP to people(ProfileId.FB_YOUTH),
-            Chip.SEO_HARIN to people(ProfileId.FB_HARIN),
-            Chip.HAESONG_0419 to people(ProfileId.FB_HAESONG),
+            Chip.OH_BYEONGCHEOL to people(ProfileId.FBX_OH_INSURANCE, ProfileId.FB_OH, ProfileId.FBX_OH_CLAN, ProfileId.FBX_WOLPO_FISHING),
+            Chip.WOLPO_SUSAN to people(ProfileId.FBX_MERCHANTS, ProfileId.FB_OH),
+            Chip.KANG_MINWOO to people(ProfileId.FBX_KANG_FANCLUB, ProfileId.FB_KANG, ProfileId.FBX_KANG_STUDENT),
+            Chip.MUJEOK_FOUNDATION to people(ProfileId.FBX_SCHOLARS, ProfileId.FB_KANG),
+            Chip.WOLPO_EUP to people(ProfileId.FBX_WOLPO_MARKET, ProfileId.FB_YOUTH, ProfileId.FBX_WOLPO_FISHING, ProfileId.FBX_MERCHANTS),
+            Chip.SEO_HARIN to people(ProfileId.FBX_HARIN_ANNOUNCER, ProfileId.FB_HARIN),
+            Chip.HAESONG_0419 to people(ProfileId.FBX_HAESONG_SCHOOL, ProfileId.FB_HAESONG),
+            Chip.BAEKRODO to people(ProfileId.FBX_BAEKRO_LOVERS),
+            Chip.MUJEOK_NOVEL to people(ProfileId.FBX_NOVEL_CLUB, ProfileId.FBX_KANG_FANCLUB),
+            Chip.PARANNURI to people(ProfileId.FBX_PARAN_OB),
+            Chip.HAN_SOYUN to people(ProfileId.FBX_SOYUN_WEBTOON),
+            Chip.PARK_TAESEONG to people(ProfileId.FBX_PARK_TAX),
         ),
     )
 

@@ -16,14 +16,14 @@ class GameRepositoryTest {
     @Test
     fun everyDocumentIdHasExactlyOneDocument() {
         assertEquals(DocId.entries.toSet(), repo.documents.keys)
-        assertEquals(38, repo.documents.size)
+        assertEquals(106, repo.documents.size)
         repo.documents.forEach { (id, doc) -> assertEquals(id, doc.id) }
     }
 
     @Test
     fun everyProfileIdHasExactlyOneProfile() {
         assertEquals(ProfileId.entries.toSet(), repo.profiles.keys)
-        assertEquals(11, repo.profiles.size)
+        assertEquals(43, repo.profiles.size)
         repo.profiles.values.forEach { assertTrue(it.app == AppId.FACEBOOK || it.app == AppId.INSTA) }
     }
 
@@ -48,6 +48,22 @@ class GameRepositoryTest {
         }
         assertEquals(Deduction.entries.toSet(), repo.crossPairs.map { it.deduction }.toSet())
         assertEquals(PinId.entries.toSet(), repo.crossPairs.flatMap { listOf(it.a, it.b) }.toSet())
+    }
+
+    @Test
+    fun everyDecoyIsReachableBySearchAndSearchListsAreLongEnough() {
+        val listed = repo.search.values.flatMap { it.values }.flatMap { it.outcomes }.flatten().toSet()
+        decoyDocuments().forEach { assertTrue("${it.id} 가 어떤 검색에도 안 걸림", SearchHit.Doc(it.id) in listed) }
+        decoyProfiles().forEach { assertTrue("${it.id} 가 어떤 검색에도 안 걸림", SearchHit.Person(it.id) in listed) }
+        // 곁가지에는 붉은 밑줄 · 단서 칩 · 잠금이 없다(읽지 않아도 진행에 지장이 없어야 한다).
+        (decoyDocuments().map { it.body } + decoyProfiles().map { it.body }).forEach { body ->
+            assertTrue(body.allInlines().none { it is Inline.PinRef || it is Inline.ChipRef })
+            assertTrue(body.none { it is Block.LockGate })
+        }
+        // 웹 검색은 어떤 단서로 찾아도 두 개 이상 나온다.
+        repo.search.getValue(AppId.WEB).forEach { (chip, branch) ->
+            branch.outcomes.forEach { assertTrue("$chip 웹 결과가 너무 적음", it.size >= 2) }
+        }
     }
 
     @Test
@@ -138,8 +154,9 @@ class GameRepositoryTest {
         assertEquals("28억 8천만 원. 날 가두는 데 쓴 돈.", fresh.resolve(settlement).first())
         assertEquals("실명: 강민우 본인.", exposed.resolve(settlement).first())
 
-        assertEquals(1, repo.results(AppId.WEB, Chip.PARK_TAESEONG, fresh).size)
-        assertEquals(2, repo.results(AppId.WEB, Chip.PARK_TAESEONG, exposed).size)
+        // 속보는 3장부터 걸린다(나머지는 동명이인 · 기고문 같은 곁가지).
+        assertTrue(SearchHit.Doc(DocId.NEWS_PARK) !in repo.results(AppId.WEB, Chip.PARK_TAESEONG, fresh))
+        assertTrue(SearchHit.Doc(DocId.NEWS_PARK) in repo.results(AppId.WEB, Chip.PARK_TAESEONG, exposed))
         assertTrue(repo.results(AppId.INSTA, Chip.LIGHTHOUSE_KEEPER, fresh).isEmpty())
         assertEquals(
             listOf(SearchHit.Person(ProfileId.IP_LH)),
